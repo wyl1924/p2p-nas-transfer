@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">P2P 互传</string>
+    <string name="android_scaffold_ready">Android 端现已接入二维码配对、信令自检、房间创建/加入、局域网直连、系统分享导入、WebRTC DataChannel、安全握手和文件收发主链路。</string>
+    <string name="android_qr_pairing_subtitle">当前这版 Android 客户端已经具备二维码配对、房间协商、同 WiFi 直连、系统分享导入和文件收发主链路，可继续在此基础上做宿主编译与真机联调收口。</string>
+    <string name="android_qr_ready_hint">二维码配对、系统分享导入和局域网直连模块已就绪。可以先生成邀请二维码，或直接扫码导入配对参数，再创建或加入房间。</string>
+    <string name="default_signal_url">ws://127.0.0.1:8080/ws</string>
+    <string name="pairing_signal_url_label">信令地址</string>
+    <string name="pairing_signal_url_hint">ws://example.com/ws</string>
+    <string name="check_signal_button">检查信令服务</string>
+    <string name="create_room_button">创建房间</string>
+    <string name="join_room_button">加入房间</string>
+    <string name="ping_room_button">心跳</string>
+    <string name="disconnect_room_button">断开</string>
+    <string name="transfer_section_title">文件收发</string>
+    <string name="select_file_button">选择文件发送</string>
+    <string name="export_received_file_button">导出最近接收文件</string>
+    <string name="pairing_room_code_label">房间号</string>
+    <string name="pairing_room_code_hint">输入 6 位房间号</string>
+    <string name="pairing_invite_payload_label">邀请串 / 扫码结果</string>
+    <string name="pairing_invite_payload_hint">粘贴 p2p://join?... 邀请串，或等待扫码后自动填入</string>
+    <string name="generate_qr_button">生成二维码</string>
+    <string name="scan_qr_button">扫码导入</string>
+    <string name="apply_invite_button">解析并应用配对参数</string>
+    <string name="invite_qr_image_desc">邀请二维码</string>
+    <string name="invite_preview_placeholder">当前还没有生成邀请二维码。</string>
+    <string name="invalid_room_code_error">请输入有效的 6 位房间号。</string>
+    <string name="invalid_signal_url_error">请输入可用的信令地址。</string>
+    <string name="generic_pairing_error">当前配对参数不可用，请检查输入后重试。</string>
+    <string name="qr_scan_prompt">将桌面端或另一台客户端的配对二维码放入画面中央</string>
+    <string name="qr_scan_opening">正在打开扫码界面...</string>
+    <string name="qr_scan_cancelled">已取消扫码，仍可手动粘贴邀请串。</string>
+    <string name="qr_scan_source_camera">摄像头扫码</string>
+    <string name="qr_scan_source_manual">手动输入</string>
+    <string name="qr_mode_invite">完整邀请串</string>
+    <string name="qr_mode_room_code">房间号</string>
+    <string name="qr_rendered_status">已生成房间 %1$s 的二维码，另一台客户端现在可以直接扫码导入。</string>
+    <string name="qr_applied_status">已通过%1$s写入房间 %2$s 的%3$s配对参数。后续接入 WebRTC/信令模块后可直接复用当前结果。</string>
+    <string name="signal_probe_checking">正在检查信令服务...</string>
+    <string name="signal_probe_success">信令服务检查已完成，当前至少有一个关键端点可达。</string>
+    <string name="signal_probe_failed">信令服务检查失败，请检查地址、端口或网络。</string>
+    <string name="signal_probe_summary_placeholder">还没有执行信令自检。建议在进入跨网配对前先做一次检查。</string>
+    <string name="signal_probe_summary_success">信令服务可达，版本 %1$s，已拿到 %2$d 条 STUN 地址。</string>
+    <string name="signal_probe_summary_partial">信令至少部分可达，但 ICE 配置可能还不完整，建议继续检查细节。</string>
+    <string name="signal_probe_summary_failed">本次自检未通过，跨网房间创建/加入前建议先修复信令服务。</string>
+    <string name="signal_probe_details_placeholder">这里会展示 `/health`、`/version` 和 `/ice-config` 的检查结果。</string>
+    <string name="signal_probe_details_loading">正在请求 `/health`、`/version` 和 `/ice-config` ...</string>
+    <string name="room_runtime_summary_placeholder">这里会展示当前房间、信令、WebRTC 和安全握手的整体运行状态。</string>
+    <string name="room_runtime_summary_template">%1$s
+%2$s</string>
+    <string name="room_runtime_details_placeholder">这里会展示活动房间号、过期时间、连接状态、候选摘要和 STUN 概览。</string>
+    <string name="room_runtime_details_template">信令地址：%1$s
+当前房间：%2$s
+有效期至：%3$s
+信令已连通：%4$s
+连接类型：%5$s
+连接状态：%6$s
+ICE 状态：%7$s
+数据通道：%8$s
+端到端加密：%9$s
+候选路径：%10$s
+本地候选：%11$s
+远端候选：%12$s
+STUN 概览：%13$s
+提示：%14$s</string>
+    <string name="lan_section_title">同 WiFi 局域网直连</string>
+    <string name="start_lan_receiver_button">开启接收</string>
+    <string name="stop_lan_receiver_button">停止接收</string>
+    <string name="refresh_lan_peers_button">刷新附近设备</string>
+    <string name="lan_receiver_placeholder">当前还没有开启局域网接收。开启后会广播本机配对码和本地握手端口。</string>
+    <string name="lan_receiver_active_template">局域网接收：已开启
+监听端口：%1$s
+配对码：%2$s
+有效期至：%3$s</string>
+    <string name="lan_peers_placeholder">当前还没有发现附近设备。请确认两台设备在同一 WiFi，且对端已开启局域网接收。</string>
+    <string name="lan_peers_summary_template">附近设备：%1$d 台
+优先路径：同 WiFi 直连不走服务端信令
+说明：点击下方设备即可直接发起局域网 WebRTC 建连</string>
+    <string name="lan_peer_button_template">%1$s
+配对码 %2$s · %3$s:%4$d</string>
+    <string name="shared_import_section_title">系统分享导入</string>
+    <string name="shared_import_all_button">全部加入发送队列</string>
+    <string name="shared_import_summary_empty">当前没有来自系统“分享到 P2P 互传”的待发送文件。</string>
+    <string name="shared_import_summary_template">待导入：%1$d 项
+状态：%2$s</string>
+    <string name="shared_import_summary_ready">连接已就绪，可直接加入发送队列。</string>
+    <string name="shared_import_summary_waiting">先建立直连并完成加密握手，再把这些文件加入发送队列。</string>
+    <string name="shared_import_item_button_template">%1$s
+%2$s · %3$s</string>
+    <string name="shared_import_loading_external">正在接收来自%2$s的 %1$d 项系统分享文件...</string>
+    <string name="shared_import_saved">已接收来自%2$s的 %1$d 项系统分享文件。连接就绪后可加入发送队列。</string>
+    <string name="shared_import_queueing">正在把 %1$d 项分享文件加入发送队列...</string>
+    <string name="shared_import_queued">已把 %1$d 项分享文件加入发送队列。</string>
+    <string name="shared_import_partial_failed">已加入 %1$d 项分享文件，仍有 %2$d 项未能加入，请稍后重试。</string>
+    <string name="shared_import_failed">处理系统分享的文件失败，请重试。</string>
+    <string name="shared_import_send_unavailable">请先建立直连并完成端到端加密握手，再发送系统分享的文件。</string>
+    <string name="external_entry_source_system">系统打开</string>
+    <string name="external_entry_source_cold_start">系统分享 / 深链打开</string>
+    <string name="transfer_outgoing_placeholder">这里会展示当前发送任务的文件、分片、速度和剩余时间。</string>
+    <string name="transfer_outgoing_queue_placeholder">当前没有排队中的发送文件。</string>
+    <string name="transfer_incoming_placeholder">这里会展示当前接收任务的文件、分片、速度和剩余时间。</string>
+    <string name="latest_received_placeholder">最近还没有完成接收的文件。</string>
+    <string name="transfer_summary_template">方向：%1$s
+状态：%2$s
+文件：%3$s
+进度：%4$s
+分片：%5$s
+速度：%6$s
+剩余：%7$s
+说明：%8$s
+错误：%9$s</string>
+    <string name="transfer_outgoing_queue_template">待发送队列：%1$d 项
+%2$s</string>
+    <string name="latest_received_template">最近接收：%1$s
+大小：%2$s
+SHA-256：%3$s
+缓存路径：%4$s</string>
+    <string name="transfer_send_unavailable">请先让数据通道和端到端加密握手就绪，再选择要发送的文件。</string>
+    <string name="pick_file_cancelled">已取消文件选择。</string>
+    <string name="pick_file_loading">正在读取所选文件...</string>
+    <string name="pick_file_failed">读取所选文件失败，请重试。</string>
+    <string name="pick_file_ready_to_send">已加入文件 %1$s，正在准备发送。</string>
+    <string name="latest_received_missing">当前还没有可导出的最近接收文件。</string>
+    <string name="export_file_cancelled">已取消导出。</string>
+    <string name="export_file_writing">正在写出最近接收文件...</string>
+    <string name="export_file_failed">导出文件失败，请检查目标位置后重试。</string>
+    <string name="export_file_success">已成功导出 %1$s。</string>
+    <string name="room_log_placeholder">这里会滚动展示当前房间控制器、信令与 WebRTC 的运行日志。</string>
+    <string name="signal_probe_details_template">/health：%1$s
+%2$s
+
+/version：%3$s
+%4$s
+
+/ice-config：%5$s
+%6$s</string>
+</resources>

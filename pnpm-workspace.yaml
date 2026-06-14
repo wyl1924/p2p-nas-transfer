@@ -1,0 +1,7 @@
+packages:
+  - desktop-client
+  - packages/*
+
+onlyBuiltDependencies:
+  - electron
+  - esbuild

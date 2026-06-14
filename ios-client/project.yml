@@ -1,0 +1,56 @@
+name: P2PTransferiOS
+options:
+  minimumXcodeGenVersion: 2.38.0
+settings:
+  base:
+    PRODUCT_BUNDLE_IDENTIFIER: com.p2p.transfer.ios
+    SWIFT_VERSION: 5.10
+    IPHONEOS_DEPLOYMENT_TARGET: 17.0
+    DEVELOPMENT_TEAM: ""
+targets:
+  P2PTransferiOS:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Sources/P2PTransferCore
+      - Sources/P2PTransferiOSApp
+    settings:
+      base:
+        PRODUCT_NAME: P2PTransferiOS
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: P2PTransferiOS.entitlements
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIStatusBarStyle: UIStatusBarStyleDefault
+        INFOPLIST_KEY_CFBundleDisplayName: P2P 互传
+        INFOPLIST_KEY_CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: com.p2p.transfer.invite
+            CFBundleURLSchemes:
+              - p2p
+        INFOPLIST_KEY_NSCameraUsageDescription: 用于扫描配对二维码
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: 用于选择要发送的文件和图片
+        INFOPLIST_KEY_NSDocumentsFolderUsageDescription: 用于保存最近接收的文件
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: 用于发现同 WiFi 下的附近设备并建立局域网直连
+  P2PTransferShareExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Sources/P2PTransferCore
+      - Sources/P2PTransferShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.p2p.transfer.ios.share
+        PRODUCT_NAME: P2PTransferShareExtension
+        INFOPLIST_FILE: ShareExtension-Info.plist
+        CODE_SIGN_ENTITLEMENTS: P2PTransferShareExtension.entitlements
+  P2PTransferiOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Tests/P2PTransferCoreTests
+    dependencies:
+      - target: P2PTransferiOS

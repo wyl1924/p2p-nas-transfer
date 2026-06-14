@@ -1,0 +1,17 @@
+node_modules
+.pnpm-store
+.gradle
+dist
+coverage
+.DS_Store
+desktop-client/dist
+android-client/.gradle
+android-client/build
+android-client/app/build
+ios-client/.build
+ios-client/build
+ios-client/DerivedData
+ios-client/*.xcodeproj
+ios-client/*.xcworkspace
+signal-server/bin
+signal-server/.cache

@@ -1,0 +1,16 @@
+{
+  "name": "p2p-transfer",
+  "private": true,
+  "type": "module",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
+  },
+  "scripts": {
+    "test": "node --test packages/shared-protocol/test/*.test.mjs desktop-client/src/renderer/services/*.test.mjs",
+    "test:protocol": "node --test packages/shared-protocol/test/*.test.mjs",
+    "test:file-transfer": "node --test desktop-client/src/renderer/services/*.test.mjs"
+  }
+}
