@@ -130,7 +130,7 @@ struct ContentView: View {
                     }
 
                     if pendingSharedImports.isEmpty {
-                        Text("当前没有来自系统“分享到 P2P 互传”的待发送文件。")
+                        Text("当前没有来自系统“分享到 轻传 NAS”的待发送文件。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
@@ -146,6 +146,51 @@ struct ContentView: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.relativePath)
                                     Text("\(item.mimeType) · \(item.fileURL.lastPathComponent)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .disabled(!canSendFiles)
+                        }
+                    }
+                }
+
+                Section("轻量 NAS") {
+                    HStack {
+                        Button("浏览远端共享") {
+                            roomController.requestRemoteDirectory(roomController.snapshot.remoteDirectoryPath)
+                        }
+                        .disabled(!canSendFiles || roomController.snapshot.remoteDirectoryLoading)
+
+                        Button("返回上级") {
+                            openParentRemoteDirectory()
+                        }
+                        .disabled(
+                            !canSendFiles ||
+                            roomController.snapshot.remoteDirectoryLoading ||
+                            ProtocolFormats.normalizeTransferRelativePath(roomController.snapshot.remoteDirectoryPath, fallbackName: "").isEmpty
+                        )
+                    }
+
+                    Text(remoteShareSummary)
+                        .font(.footnote)
+
+                    if roomController.snapshot.remoteDirectoryEntries.isEmpty {
+                        Text("当前目录没有条目，或远端还没有开放共享目录。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(roomController.snapshot.remoteDirectoryEntries) { entry in
+                            Button {
+                                if entry.entryType == "directory" {
+                                    roomController.requestRemoteDirectory(entry.relativePath)
+                                } else {
+                                    roomController.requestRemoteFile(entry.relativePath)
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(entry.relativePath)
+                                    Text(remoteEntryMeta(entry))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -179,7 +224,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationTitle("P2P 互传")
+            .navigationTitle("轻传 NAS")
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
@@ -275,6 +320,42 @@ struct ContentView: View {
         return """
         待发送队列：\(roomController.snapshot.outgoingQueue.count) 项
         \(items)
+        """
+    }
+
+    private var remoteShareSummary: String {
+        if !canSendFiles {
+            return "连接完成后可以请求远端共享目录列表。第一阶段主要面向“手机浏览电脑共享目录并主动拉取文件”。"
+        }
+
+        let shareName = roomController.snapshot.remoteDirectoryShareName.isEmpty ? "--" : roomController.snapshot.remoteDirectoryShareName
+        let currentPath = ProtocolFormats.normalizeTransferRelativePath(roomController.snapshot.remoteDirectoryPath, fallbackName: "").isEmpty
+            ? "/"
+            : ProtocolFormats.normalizeTransferRelativePath(roomController.snapshot.remoteDirectoryPath, fallbackName: "")
+        let stateText: String
+        if roomController.snapshot.remoteDirectoryLoading {
+            stateText = "正在请求远端目录列表..."
+        } else if !roomController.snapshot.remoteDirectoryError.isEmpty {
+            stateText = roomController.snapshot.remoteDirectoryError
+        } else if !roomController.snapshot.remotePullStatus.isEmpty {
+            stateText = roomController.snapshot.remotePullStatus
+        } else if !roomController.snapshot.remoteDirectoryEntries.isEmpty {
+            stateText = "已拿到 \(roomController.snapshot.remoteDirectoryEntries.count) 个条目"
+        } else {
+            stateText = "当前还没有请求远端目录列表。"
+        }
+        let lastUpdated: String
+        if roomController.snapshot.remoteDirectoryLastUpdatedAt > 0 {
+            lastUpdated = Date(timeIntervalSince1970: TimeInterval(roomController.snapshot.remoteDirectoryLastUpdatedAt) / 1000).formatted()
+        } else {
+            lastUpdated = "--"
+        }
+
+        return """
+        远端共享：\(shareName)
+        当前目录：\(currentPath)
+        状态：\(stateText)
+        最后刷新：\(lastUpdated)
         """
     }
 
@@ -471,6 +552,23 @@ struct ContentView: View {
             exportedDocument = ExportedFileDocument(data: cachedData, fileName: latest.name)
             showFileExporter = true
         }
+    }
+
+    private func openParentRemoteDirectory() {
+        let currentPath = ProtocolFormats.normalizeTransferRelativePath(roomController.snapshot.remoteDirectoryPath, fallbackName: "")
+        guard !currentPath.isEmpty else { return }
+        let parentPath = currentPath.split(separator: "/").dropLast().joined(separator: "/")
+        roomController.requestRemoteDirectory(parentPath)
+    }
+
+    private func remoteEntryMeta(_ entry: RemoteDirectoryEntrySnapshot) -> String {
+        if entry.entryType == "directory" {
+            let modifiedAt = entry.modifiedAt > 0
+                ? Date(timeIntervalSince1970: TimeInterval(entry.modifiedAt) / 1000).formatted()
+                : "--"
+            return "目录 · \(modifiedAt)"
+        }
+        return "文件 · \(TransferUtils.formatBytes(entry.size)) · \(entry.mimeType.isEmpty ? "application/octet-stream" : entry.mimeType)"
     }
 
     private func handleIncomingURL(_ url: URL) {

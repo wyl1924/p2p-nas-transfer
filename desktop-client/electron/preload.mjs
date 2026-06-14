@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld("p2pDesktop", {
   saveReceivedFile: (payload) => ipcRenderer.invoke("file:save-received", payload),
   pickReceivedDirectory: (payload) => ipcRenderer.invoke("file:pick-received-directory", payload),
   saveReceivedFileToDirectory: (payload) => ipcRenderer.invoke("file:save-received-to-directory", payload),
+  pickSharedDirectory: () => ipcRenderer.invoke("file:pick-shared-directory"),
+  listSharedDirectory: (payload) => ipcRenderer.invoke("file:list-shared-directory", payload),
+  resolveSharedFile: (payload) => ipcRenderer.invoke("file:resolve-shared-file", payload),
   onLanPeers: (callback) => {
     const listener = (_event, peers) => callback(peers);
     ipcRenderer.on("lan:peers", listener);

@@ -1,5 +1,6 @@
 {
   "name": "desktop-client",
+  "productName": "轻传 NAS",
   "private": true,
   "type": "module",
   "main": "electron/main.mjs",
@@ -19,4 +20,3 @@
     "vite": "^5.4.10"
   }
 }
-

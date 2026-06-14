@@ -29,6 +29,7 @@ import com.p2p.transfer.android.core.room.RoomController
 import com.p2p.transfer.android.core.sharing.SharedImportItem
 import com.p2p.transfer.android.core.sharing.SharedImportPayload
 import com.p2p.transfer.android.core.sharing.SharedImportStore
+import com.p2p.transfer.android.core.transfer.RemoteDirectoryEntrySnapshot
 import com.p2p.transfer.android.core.transfer.ReceivedFileSummary
 import com.p2p.transfer.android.core.transfer.OutgoingQueueItemSnapshot
 import com.p2p.transfer.android.core.transfer.TransferProgressSnapshot
@@ -68,6 +69,10 @@ class MainActivity : AppCompatActivity() {
   private lateinit var importAllSharedButton: Button
   private lateinit var sharedImportSummaryText: TextView
   private lateinit var sharedImportContainer: LinearLayout
+  private lateinit var browseRemoteShareButton: Button
+  private lateinit var remoteShareUpButton: Button
+  private lateinit var remoteShareSummaryText: TextView
+  private lateinit var remoteShareContainer: LinearLayout
   private lateinit var selectFileButton: Button
   private lateinit var exportReceivedFileButton: Button
   private lateinit var roomRuntimeSummaryText: TextView
@@ -196,6 +201,10 @@ class MainActivity : AppCompatActivity() {
     importAllSharedButton = findViewById(R.id.import_all_shared_button)
     sharedImportSummaryText = findViewById(R.id.shared_import_summary_text)
     sharedImportContainer = findViewById(R.id.shared_import_container)
+    browseRemoteShareButton = findViewById(R.id.browse_remote_share_button)
+    remoteShareUpButton = findViewById(R.id.remote_share_up_button)
+    remoteShareSummaryText = findViewById(R.id.remote_share_summary_text)
+    remoteShareContainer = findViewById(R.id.remote_share_container)
     selectFileButton = findViewById(R.id.select_file_button)
     exportReceivedFileButton = findViewById(R.id.export_received_file_button)
     roomRuntimeSummaryText = findViewById(R.id.room_runtime_summary_text)
@@ -243,6 +252,20 @@ class MainActivity : AppCompatActivity() {
     }
     importAllSharedButton.setOnClickListener {
       importSharedItems(sharedImportStore.loadPendingItems())
+    }
+    browseRemoteShareButton.setOnClickListener {
+      roomController.requestRemoteDirectory(roomController.currentSnapshot().remoteDirectoryPath)
+    }
+    remoteShareUpButton.setOnClickListener {
+      val currentPath = ProtocolFormats.normalizeTransferRelativePath(
+        roomController.currentSnapshot().remoteDirectoryPath,
+        "",
+      )
+      if (currentPath.isBlank()) {
+        return@setOnClickListener
+      }
+      val parentPath = currentPath.substringBeforeLast('/', "")
+      roomController.requestRemoteDirectory(parentPath)
     }
     selectFileButton.setOnClickListener {
       openFilePicker()
@@ -461,6 +484,8 @@ class MainActivity : AppCompatActivity() {
     nearbyPeersSummaryText.text = buildNearbyPeersSummary(snapshot.nearbyPeers)
     renderNearbyPeers(snapshot.nearbyPeers)
     renderSharedImports()
+    remoteShareSummaryText.text = buildRemoteShareSummary(snapshot)
+    renderRemoteDirectoryEntries(snapshot.remoteDirectoryEntries)
     outgoingTransferText.text = buildTransferSummary(
       snapshot.outgoingTransfer,
       getString(R.string.transfer_outgoing_placeholder),
@@ -481,6 +506,11 @@ class MainActivity : AppCompatActivity() {
     importAllSharedButton.isEnabled = snapshot.channelReady &&
       snapshot.secureChannelReady &&
       pendingSharedImports.isNotEmpty()
+    browseRemoteShareButton.isEnabled = snapshot.channelReady && snapshot.secureChannelReady && !snapshot.remoteDirectoryLoading
+    remoteShareUpButton.isEnabled = snapshot.channelReady &&
+      snapshot.secureChannelReady &&
+      ProtocolFormats.normalizeTransferRelativePath(snapshot.remoteDirectoryPath, "").isNotBlank() &&
+      !snapshot.remoteDirectoryLoading
   }
 
   private fun applySignalProbeSnapshot(snapshot: SignalProbeSnapshot) {
@@ -669,6 +699,85 @@ class MainActivity : AppCompatActivity() {
     }
 
     importAllSharedButton.isEnabled = canSendFiles() && pendingSharedImports.isNotEmpty()
+  }
+
+  private fun buildRemoteShareSummary(snapshot: RoomConnectionSnapshot): String {
+    if (!snapshot.channelReady || !snapshot.secureChannelReady) {
+      return getString(R.string.remote_share_summary_placeholder)
+    }
+
+    val shareName = snapshot.remoteDirectoryShareName.ifBlank { "--" }
+    val currentPath = ProtocolFormats.normalizeTransferRelativePath(snapshot.remoteDirectoryPath, "").ifBlank { "/" }
+    val stateText = when {
+      snapshot.remoteDirectoryLoading -> "正在请求远端目录列表..."
+      snapshot.remoteDirectoryError.isNotBlank() -> snapshot.remoteDirectoryError
+      snapshot.remotePullStatus.isNotBlank() -> snapshot.remotePullStatus
+      snapshot.remoteDirectoryEntries.isNotEmpty() -> "已拿到 ${snapshot.remoteDirectoryEntries.size} 个条目"
+      else -> getString(R.string.remote_share_entry_empty)
+    }
+    val lastUpdated = if (snapshot.remoteDirectoryLastUpdatedAt > 0) {
+      java.text.DateFormat.getTimeInstance().format(java.util.Date(snapshot.remoteDirectoryLastUpdatedAt))
+    } else {
+      "--"
+    }
+
+    return getString(
+      R.string.remote_share_summary_template,
+      shareName,
+      currentPath,
+      stateText,
+      lastUpdated,
+    )
+  }
+
+  private fun renderRemoteDirectoryEntries(entries: List<RemoteDirectoryEntrySnapshot>) {
+    remoteShareContainer.removeAllViews()
+
+    if (entries.isEmpty()) {
+      val emptyText = TextView(this).apply {
+        text = getString(R.string.remote_share_entry_empty)
+      }
+      remoteShareContainer.addView(emptyText)
+      return
+    }
+
+    entries.forEach { entry ->
+      val button = Button(this).apply {
+        val meta = if (entry.entryType == "directory") {
+          getString(
+            R.string.remote_share_entry_directory_meta,
+            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.modifiedAt)),
+          )
+        } else {
+          getString(
+            R.string.remote_share_entry_file_meta,
+            TransferUtils.formatBytes(entry.size),
+            entry.mimeType.ifBlank { "application/octet-stream" },
+          )
+        }
+        text = getString(
+          R.string.remote_share_entry_button_template,
+          ProtocolFormats.normalizeTransferRelativePath(entry.relativePath, entry.name),
+          meta,
+        )
+        isAllCaps = false
+        isEnabled = canSendFiles()
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT,
+          LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply {
+          topMargin = 8
+        }
+        setOnClickListener {
+          if (entry.entryType == "directory") {
+            roomController.requestRemoteDirectory(entry.relativePath)
+          } else {
+            roomController.requestRemoteFile(entry.relativePath)
+          }
+        }
+      }
+      remoteShareContainer.addView(button)
+    }
   }
 
   private fun buildTransferSummary(

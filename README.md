@@ -1,4 +1,4 @@
-# P2P 互传
+# 轻传 NAS
 
 跨平台客户端 P2P 文件传输项目，目标覆盖 `Windows / macOS / Linux / Android / iOS`。  
 MVP 固定只做两条路径：
@@ -12,7 +12,9 @@ MVP 固定只做两条路径：
   - STUN 打洞
   - 设备间直接传文件
 
-当前代码层主功能已基本补齐，剩余主要是 `Electron 宿主联调`、`Android/iOS 真机编译验证` 和 `发布打包收口`。
+在现有“主动发送文件”之外，当前代码还补了一层轻量 NAS 首版：`桌面端共享目录 -> 远端浏览目录 -> 按文件主动拉取`。
+
+当前代码层主功能已基本补齐，剩余主要是 `Electron 宿主联调`、`Android/iOS 真机编译验证`、`Android WebRTC 依赖收口` 和 `发布打包收口`。
 
 ## 功能
 
@@ -23,6 +25,7 @@ MVP 固定只做两条路径：
 - 桌面端配对：6 位房间号、邀请串、二维码展示、摄像头扫码、图片扫码
 - 移动端配对：二维码扫码、邀请串回填、`p2p://join?...` 深链打开
 - 文件传输：单文件、多文件、文件夹批量发送，目录相对路径保留
+- 轻量 NAS 首版：桌面端可选择共享目录，桌面 / Android / iOS 可浏览远端目录并主动拉取文件
 - 可靠性：分片、SHA-256 校验、失败重试、会话内续传、跨重启恢复首版
 - 安全性：`ECDH P-256 + HKDF + AES-256-GCM` 应用层端到端加密
 - 可观测性：连接类型、速度、剩余时间、诊断面板、信令自检、排障建议
@@ -31,9 +34,26 @@ MVP 固定只做两条路径：
 ### 当前边界
 
 - `TURN` 不在 MVP 内，跨网遇到对称 NAT、部分校园网或部分蜂窝网时可能直连失败
-- Android 代码已收口到宿主构建入口，但当前环境下 `Android SDK Platform 35` 安装未完成
+- 轻量 NAS 当前是第一阶段实现：`桌面端作为共享源`，Android / iOS 先作为浏览和拉取客户端
+- 轻量 NAS 当前不是真流式视频，不做 SMB / WebDAV / 系统级同步盘；视频文件目前是“拉取到本机后播放”
+- Android 代码已收口到宿主构建入口，但当前环境下除了 `Android SDK Platform 35`，还存在 `org.webrtc:google-webrtc:1.0.32006` 依赖坐标待收口
 - iOS Core 可 `swift build`，但 App 宿主和真机联调还没最终验证
 - 桌面端渲染层已可构建，Electron 宿主级完整打包和跨平台安装包联调还未最终收口
+
+## 使用方式
+
+### 普通互传
+
+- 同 WiFi：一端开启接收，另一端从附近设备列表直连
+- 跨网络：创建房间，另一端输入房间号、粘贴邀请串或扫码加入
+- 建连完成且加密握手完成后，可以发送单文件、多文件或整个文件夹
+
+### 轻量 NAS
+
+- 在桌面端选择一个本地共享目录
+- 另一台已连接设备打开“轻量 NAS / 浏览远端共享”
+- 进入目录后点选文件，即可向桌面端发起主动拉取
+- 拉取后的文件仍然走现有 P2P 加密分片传输链路
 
 ## 项目结构
 
@@ -50,7 +70,7 @@ MVP 固定只做两条路径：
 
 - Node.js `20+`
 - `pnpm`
-- Go `1.26+`（以 [signal-server/go.mod](/Users/wyl/Documents/GitHub/p2p/signal-server/go.mod) 为准）
+- Go `1.26+`（以 [signal-server/go.mod](/Users/wyl/Documents/GitHub/p2p-nas-transfer/signal-server/go.mod) 为准）
 - Android 构建：JDK `17`、Android SDK、Build Tools `35.0.0`
 - iOS 构建：Xcode、`xcodegen`、iOS SDK
 
@@ -130,7 +150,7 @@ cd android-client
 ./gradlew help
 ```
 
-如本机 Android SDK 完整，可继续：
+如本机 Android SDK 与 WebRTC 依赖都已就绪，可继续：
 
 ```bash
 ./gradlew testDebugUnitTest
@@ -211,10 +231,12 @@ xcodebuild -project P2PTransferiOS.xcodeproj -scheme P2PTransferiOS -configurati
 - `pnpm test`：通过
 - `pnpm --filter desktop-client build`：通过
 - `cd ios-client && swift build`：通过
+- `cd ios-client && swift test`：当前环境受 `xcrun` / XCTest 路径影响，未通过
 - `cd android-client && ./gradlew --version`：通过
 - `cd android-client && ./gradlew help`：通过
+- `cd android-client && JAVA_HOME=... ./gradlew testDebugUnitTest`：当前卡在 Android WebRTC 依赖坐标解析，`org.webrtc:google-webrtc:1.0.32006` 还需收口
 
 更细的开发状态见：
 
-- [docs/development-progress.md](/Users/wyl/Documents/GitHub/p2p/docs/development-progress.md)
-- [docs/p2p-cross-platform-prd.md](/Users/wyl/Documents/GitHub/p2p/docs/p2p-cross-platform-prd.md)
+- [docs/development-progress.md](/Users/wyl/Documents/GitHub/p2p-nas-transfer/docs/development-progress.md)
+- [docs/p2p-cross-platform-prd.md](/Users/wyl/Documents/GitHub/p2p-nas-transfer/docs/p2p-cross-platform-prd.md)

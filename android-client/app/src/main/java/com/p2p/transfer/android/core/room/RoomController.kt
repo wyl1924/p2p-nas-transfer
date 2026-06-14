@@ -14,7 +14,11 @@ import com.p2p.transfer.android.core.protocol.CreateRoomPayload
 import com.p2p.transfer.android.core.protocol.ErrorPayload
 import com.p2p.transfer.android.core.protocol.FileCompletePayload
 import com.p2p.transfer.android.core.protocol.FileErrorPayload
+import com.p2p.transfer.android.core.protocol.FileListRequestPayload
+import com.p2p.transfer.android.core.protocol.FileListResponsePayload
 import com.p2p.transfer.android.core.protocol.FileManifestPayload
+import com.p2p.transfer.android.core.protocol.FilePullRequestPayload
+import com.p2p.transfer.android.core.protocol.FilePullResponsePayload
 import com.p2p.transfer.android.core.protocol.FileResumeAckPayload
 import com.p2p.transfer.android.core.protocol.FileResumeRequestPayload
 import com.p2p.transfer.android.core.protocol.HelloPayload
@@ -34,6 +38,7 @@ import com.p2p.transfer.android.core.transfer.OutgoingQueueItemSnapshot
 import com.p2p.transfer.android.core.transfer.OutgoingTransferDescriptor
 import com.p2p.transfer.android.core.transfer.ReceivedFileArtifact
 import com.p2p.transfer.android.core.transfer.ReceivedFileSummary
+import com.p2p.transfer.android.core.transfer.RemoteDirectoryEntrySnapshot
 import com.p2p.transfer.android.core.transfer.TransferHistoryEntry
 import com.p2p.transfer.android.core.transfer.TransferManifest
 import com.p2p.transfer.android.core.transfer.TransferProgressSnapshot
@@ -82,6 +87,13 @@ data class RoomConnectionSnapshot(
   val signalProbe: SignalProbeSnapshot = SignalProbeSnapshot(),
   val lanReceiverState: LanReceiverState = LanReceiverState(),
   val nearbyPeers: List<LanDiscoveredPeer> = emptyList(),
+  val remoteDirectoryPath: String = "",
+  val remoteDirectoryShareName: String = "",
+  val remoteDirectoryEntries: List<RemoteDirectoryEntrySnapshot> = emptyList(),
+  val remoteDirectoryLoading: Boolean = false,
+  val remoteDirectoryError: String = "",
+  val remoteDirectoryLastUpdatedAt: Long = 0,
+  val remotePullStatus: String = "",
   val outgoingQueue: List<OutgoingQueueItemSnapshot> = emptyList(),
   val outgoingTransfer: TransferProgressSnapshot? = null,
   val incomingTransfer: TransferProgressSnapshot? = null,
@@ -177,11 +189,74 @@ class RoomController(
   @Volatile
   private var lanReceiverRefreshFuture: ScheduledFuture<*>? = null
 
+  @Volatile
+  private var pendingRemoteDirectoryRequestId: String = ""
+
+  @Volatile
+  private var pendingRemotePullRequestId: String = ""
+
   fun currentSnapshot(): RoomConnectionSnapshot = snapshot
 
   fun hasLatestReceivedFile(): Boolean = snapshot.latestReceivedFile != null
 
   fun latestReceivedFileName(): String = snapshot.latestReceivedFile?.name.orEmpty()
+
+  fun requestRemoteDirectory(directoryPath: String = "") {
+    runSerial {
+      try {
+        ensureTransferReady()
+        val requestId = UUID.randomUUID().toString()
+        val normalizedDirectoryPath = ProtocolFormats.normalizeTransferRelativePath(directoryPath, "")
+        pendingRemoteDirectoryRequestId = requestId
+        updateSnapshot {
+          copy(
+            remoteDirectoryLoading = true,
+            remoteDirectoryError = "",
+            remotePullStatus = "",
+          )
+        }
+        requireNotNull(session).sendJson(
+          TransferControlJsonCodec.encodeFileListRequestPayload(
+            FileListRequestPayload(
+              requestId = requestId,
+              directoryPath = normalizedDirectoryPath,
+            )
+          )
+        )
+        addLog("已请求远端目录：${normalizedDirectoryPath.ifBlank { "/" }}")
+      } catch (error: Exception) {
+        pendingRemoteDirectoryRequestId = ""
+        updateSnapshot {
+          copy(
+            remoteDirectoryLoading = false,
+            remoteDirectoryError = error.message ?: "请求远端目录失败",
+          )
+        }
+        throw error
+      }
+    }
+  }
+
+  fun requestRemoteFile(relativePath: String) {
+    runSerial {
+      ensureTransferReady()
+      val requestId = UUID.randomUUID().toString()
+      val normalizedRelativePath = ProtocolFormats.normalizeTransferRelativePath(relativePath, "")
+      pendingRemotePullRequestId = requestId
+      updateSnapshot {
+        copy(remotePullStatus = "已请求远端发送 ${normalizedRelativePath.ifBlank { "目标文件" }}")
+      }
+      requireNotNull(session).sendJson(
+        TransferControlJsonCodec.encodeFilePullRequestPayload(
+          FilePullRequestPayload(
+            requestId = requestId,
+            relativePath = normalizedRelativePath,
+          )
+        )
+      )
+      addLog("已请求远端发送：${normalizedRelativePath.ifBlank { "目标文件" }}")
+    }
+  }
 
   fun updateSignalProbe(signalProbe: SignalProbeSnapshot) {
     runSerial {
@@ -958,7 +1033,131 @@ class RoomController(
       is TransferControlMessage.FileResumeAck -> handleIncomingResumeAck(message.payload)
       is TransferControlMessage.FileComplete -> finalizeIncomingTransfer(message.payload)
       is TransferControlMessage.FileError -> handlePeerTransferError(message.payload)
+      is TransferControlMessage.FileListRequest -> handleRemoteDirectoryRequest(message.payload)
+      is TransferControlMessage.FileListResponse -> handleRemoteDirectoryResponse(message.payload)
+      is TransferControlMessage.FilePullRequest -> handleRemoteFilePullRequest(message.payload)
+      is TransferControlMessage.FilePullResponse -> handleRemoteFilePullResponse(message.payload)
       is TransferControlMessage.Unknown -> addLog("已忽略未识别的对端控制消息：${message.kind}")
+    }
+  }
+
+  private fun handleRemoteDirectoryRequest(payload: FileListRequestPayload) {
+    respondRemoteDirectoryRequest(
+      requestId = payload.requestId,
+      directoryPath = payload.directoryPath,
+      shareName = "",
+      entries = emptyList(),
+      error = "当前 Android 端第一阶段还不支持作为共享目录宿主",
+    )
+  }
+
+  private fun handleRemoteDirectoryResponse(payload: FileListResponsePayload) {
+    if (pendingRemoteDirectoryRequestId.isNotBlank() && payload.requestId != pendingRemoteDirectoryRequestId) {
+      return
+    }
+
+    pendingRemoteDirectoryRequestId = ""
+    updateSnapshot {
+      copy(
+        remoteDirectoryPath = ProtocolFormats.normalizeTransferRelativePath(payload.directoryPath, ""),
+        remoteDirectoryShareName = payload.shareName,
+        remoteDirectoryEntries = payload.entries.map { entry ->
+          RemoteDirectoryEntrySnapshot(
+            name = entry.name,
+            relativePath = ProtocolFormats.normalizeTransferRelativePath(entry.relativePath, entry.name),
+            entryType = entry.entryType,
+            size = entry.size,
+            mimeType = entry.mimeType,
+            modifiedAt = entry.modifiedAt,
+          )
+        },
+        remoteDirectoryLoading = false,
+        remoteDirectoryError = payload.error,
+        remoteDirectoryLastUpdatedAt = System.currentTimeMillis(),
+      )
+    }
+
+    if (payload.error.isNotBlank()) {
+      addLog("远端目录请求失败：${payload.error}")
+      return
+    }
+
+    addLog(
+      "已收到远端目录 ${ProtocolFormats.normalizeTransferRelativePath(payload.directoryPath, "").ifBlank { "/" }}，共 ${payload.entries.size} 个条目"
+    )
+  }
+
+  private fun handleRemoteFilePullRequest(payload: FilePullRequestPayload) {
+    respondRemoteFilePullRequest(
+      requestId = payload.requestId,
+      relativePath = payload.relativePath,
+      accepted = false,
+      message = "当前 Android 端第一阶段还不支持作为共享目录宿主",
+    )
+  }
+
+  private fun handleRemoteFilePullResponse(payload: FilePullResponsePayload) {
+    if (pendingRemotePullRequestId.isNotBlank() && payload.requestId != pendingRemotePullRequestId) {
+      return
+    }
+
+    pendingRemotePullRequestId = ""
+    val statusMessage = payload.message.ifBlank {
+      if (payload.accepted) {
+        "远端已接受拉取请求"
+      } else {
+        "远端拒绝了拉取请求"
+      }
+    }
+    updateSnapshot {
+      copy(remotePullStatus = statusMessage)
+    }
+    addLog("远端拉取响应：$statusMessage")
+  }
+
+  private fun respondRemoteDirectoryRequest(
+    requestId: String,
+    directoryPath: String,
+    shareName: String,
+    entries: List<com.p2p.transfer.android.core.protocol.SharedDirectoryEntryPayload>,
+    error: String,
+  ) {
+    try {
+      requireNotNull(session).sendJson(
+        TransferControlJsonCodec.encodeFileListResponsePayload(
+          FileListResponsePayload(
+            requestId = requestId,
+            directoryPath = ProtocolFormats.normalizeTransferRelativePath(directoryPath, ""),
+            shareName = shareName,
+            entries = entries,
+            error = error,
+          )
+        )
+      )
+    } catch (sendError: Exception) {
+      addLog("响应远端目录请求失败：${sendError.message}")
+    }
+  }
+
+  private fun respondRemoteFilePullRequest(
+    requestId: String,
+    relativePath: String,
+    accepted: Boolean,
+    message: String,
+  ) {
+    try {
+      requireNotNull(session).sendJson(
+        TransferControlJsonCodec.encodeFilePullResponsePayload(
+          FilePullResponsePayload(
+            requestId = requestId,
+            relativePath = ProtocolFormats.normalizeTransferRelativePath(relativePath, ""),
+            accepted = accepted,
+            message = message,
+          )
+        )
+      )
+    } catch (sendError: Exception) {
+      addLog("响应远端拉取请求失败：${sendError.message}")
     }
   }
 
@@ -1605,6 +1804,22 @@ class RoomController(
     }
   }
 
+  private fun clearRemoteDirectoryBrowser() {
+    pendingRemoteDirectoryRequestId = ""
+    pendingRemotePullRequestId = ""
+    updateSnapshot {
+      copy(
+        remoteDirectoryPath = "",
+        remoteDirectoryShareName = "",
+        remoteDirectoryEntries = emptyList(),
+        remoteDirectoryLoading = false,
+        remoteDirectoryError = "",
+        remoteDirectoryLastUpdatedAt = 0,
+        remotePullStatus = "",
+      )
+    }
+  }
+
   private fun resetSession() {
     clearPendingOutgoingResume()
     session?.close()
@@ -1642,6 +1857,7 @@ class RoomController(
         connectionDiagnostics = ConnectionDiagnosticsSnapshot(),
       )
     }
+    clearRemoteDirectoryBrowser()
   }
 
   private fun disconnectInternal(updateFeedback: Boolean, reason: String) {

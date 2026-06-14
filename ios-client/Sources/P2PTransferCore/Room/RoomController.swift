@@ -46,6 +46,13 @@ struct RoomConnectionSnapshot: Equatable {
     var signalProbe: SignalProbeSnapshot = .init()
     var lanReceiverState: LanReceiverState = .init()
     var nearbyPeers: [LanDiscoveredPeer] = []
+    var remoteDirectoryPath: String = ""
+    var remoteDirectoryShareName: String = ""
+    var remoteDirectoryEntries: [RemoteDirectoryEntrySnapshot] = []
+    var remoteDirectoryLoading: Bool = false
+    var remoteDirectoryError: String = ""
+    var remoteDirectoryLastUpdatedAt: Int64 = 0
+    var remotePullStatus: String = ""
     var outgoingQueue: [OutgoingQueueItemSnapshot] = []
     var outgoingTransfer: TransferProgressSnapshot?
     var incomingTransfer: TransferProgressSnapshot?
@@ -79,6 +86,8 @@ final class RoomController: NSObject, ObservableObject {
     private var pendingOutgoingResumeTask: Task<Void, Never>?
     private var lanReceiverSession: LanPairingSession?
     private var lanReceiverRefreshTask: Task<Void, Never>?
+    private var pendingRemoteDirectoryRequestID = ""
+    private var pendingRemotePullRequestID = ""
 
     init(deviceName: String = "iPhone \(UUID().uuidString.prefix(6))", webRTCFactory: WebRTCSessionFactoryProtocol = DefaultWebRTCSessionFactory()) {
         let peerID = UUID().uuidString
@@ -228,6 +237,51 @@ final class RoomController: NSObject, ObservableObject {
                 bookmarkData: bookmarkData
             )
             enqueueOutgoingDescriptor(descriptor)
+        } catch {
+            handleControllerError(error)
+        }
+    }
+
+    func requestRemoteDirectory(_ directoryPath: String = "") {
+        do {
+            try ensureTransferReady()
+            let requestID = UUID().uuidString
+            let normalizedDirectoryPath = ProtocolFormats.normalizeTransferRelativePath(directoryPath, fallbackName: "")
+            pendingRemoteDirectoryRequestID = requestID
+            snapshot.remoteDirectoryLoading = true
+            snapshot.remoteDirectoryError = ""
+            snapshot.remotePullStatus = ""
+            try session?.sendJSON(TransferControlJSONCodec.encodeFileListRequestPayload(
+                FileListRequestPayload(
+                    kind: .fileListRequest,
+                    requestID: requestID,
+                    directoryPath: normalizedDirectoryPath
+                )
+            ))
+            addLog("已请求远端目录：\(normalizedDirectoryPath.isEmpty ? "/" : normalizedDirectoryPath)")
+        } catch {
+            pendingRemoteDirectoryRequestID = ""
+            snapshot.remoteDirectoryLoading = false
+            snapshot.remoteDirectoryError = error.localizedDescription
+            handleControllerError(error)
+        }
+    }
+
+    func requestRemoteFile(_ relativePath: String) {
+        do {
+            try ensureTransferReady()
+            let requestID = UUID().uuidString
+            let normalizedRelativePath = ProtocolFormats.normalizeTransferRelativePath(relativePath, fallbackName: "")
+            pendingRemotePullRequestID = requestID
+            snapshot.remotePullStatus = "已请求远端发送 \(normalizedRelativePath.isEmpty ? "目标文件" : normalizedRelativePath)"
+            try session?.sendJSON(TransferControlJSONCodec.encodeFilePullRequestPayload(
+                FilePullRequestPayload(
+                    kind: .filePullRequest,
+                    requestID: requestID,
+                    relativePath: normalizedRelativePath
+                )
+            ))
+            addLog("已请求远端发送：\(normalizedRelativePath.isEmpty ? "目标文件" : normalizedRelativePath)")
         } catch {
             handleControllerError(error)
         }
@@ -567,11 +621,125 @@ final class RoomController: NSObject, ObservableObject {
                 try finalizeIncomingTransfer(payload)
             case .fileError(let payload):
                 handlePeerTransferError(payload)
+            case .fileListRequest(let payload):
+                handleRemoteDirectoryRequest(payload)
+            case .fileListResponse(let payload):
+                handleRemoteDirectoryResponse(payload)
+            case .filePullRequest(let payload):
+                handleRemoteFilePullRequest(payload)
+            case .filePullResponse(let payload):
+                handleRemoteFilePullResponse(payload)
             case .unknown(let kind):
                 addLog("已忽略未识别的对端控制消息：\(kind)")
             }
         } catch {
             handleControllerError(error)
+        }
+    }
+
+    private func handleRemoteDirectoryRequest(_ payload: FileListRequestPayload) {
+        respondRemoteDirectoryRequest(
+            requestID: payload.requestID,
+            directoryPath: payload.directoryPath,
+            shareName: "",
+            entries: [],
+            error: "当前 iOS 端第一阶段还不支持作为共享目录宿主"
+        )
+    }
+
+    private func handleRemoteDirectoryResponse(_ payload: FileListResponsePayload) {
+        if !pendingRemoteDirectoryRequestID.isEmpty && payload.requestID != pendingRemoteDirectoryRequestID {
+            return
+        }
+
+        pendingRemoteDirectoryRequestID = ""
+        snapshot.remoteDirectoryPath = ProtocolFormats.normalizeTransferRelativePath(payload.directoryPath, fallbackName: "")
+        snapshot.remoteDirectoryShareName = payload.shareName
+        snapshot.remoteDirectoryEntries = payload.entries.map { entry in
+            RemoteDirectoryEntrySnapshot(
+                id: entry.relativePath,
+                name: entry.name,
+                relativePath: ProtocolFormats.normalizeTransferRelativePath(entry.relativePath, fallbackName: entry.name),
+                entryType: entry.entryType,
+                size: entry.size,
+                mimeType: entry.mimeType,
+                modifiedAt: entry.modifiedAt
+            )
+        }
+        snapshot.remoteDirectoryLoading = false
+        snapshot.remoteDirectoryError = payload.error
+        snapshot.remoteDirectoryLastUpdatedAt = ProtocolFormats.nowMs()
+
+        if !payload.error.isEmpty {
+            addLog("远端目录请求失败：\(payload.error)")
+            return
+        }
+
+        let pathText = ProtocolFormats.normalizeTransferRelativePath(payload.directoryPath, fallbackName: "")
+        addLog("已收到远端目录 \(pathText.isEmpty ? "/" : pathText)，共 \(payload.entries.count) 个条目")
+    }
+
+    private func handleRemoteFilePullRequest(_ payload: FilePullRequestPayload) {
+        respondRemoteFilePullRequest(
+            requestID: payload.requestID,
+            relativePath: payload.relativePath,
+            accepted: false,
+            message: "当前 iOS 端第一阶段还不支持作为共享目录宿主"
+        )
+    }
+
+    private func handleRemoteFilePullResponse(_ payload: FilePullResponsePayload) {
+        if !pendingRemotePullRequestID.isEmpty && payload.requestID != pendingRemotePullRequestID {
+            return
+        }
+
+        pendingRemotePullRequestID = ""
+        let statusMessage = payload.message.isEmpty ? (payload.accepted ? "远端已接受拉取请求" : "远端拒绝了拉取请求") : payload.message
+        snapshot.remotePullStatus = statusMessage
+        addLog("远端拉取响应：\(statusMessage)")
+    }
+
+    private func respondRemoteDirectoryRequest(
+        requestID: String,
+        directoryPath: String,
+        shareName: String,
+        entries: [SharedDirectoryEntryPayload],
+        error: String
+    ) {
+        do {
+            try session?.sendJSON(TransferControlJSONCodec.encodeFileListResponsePayload(
+                FileListResponsePayload(
+                    kind: .fileListResponse,
+                    requestID: requestID,
+                    directoryPath: ProtocolFormats.normalizeTransferRelativePath(directoryPath, fallbackName: ""),
+                    shareName: shareName,
+                    entries: entries,
+                    error: error
+                )
+            ))
+        } catch {
+            addLog("响应远端目录请求失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func respondRemoteFilePullRequest(
+        requestID: String,
+        relativePath: String,
+        accepted: Bool,
+        message: String
+    ) {
+        do {
+            try session?.sendJSON(TransferControlJSONCodec.encodeFilePullResponsePayload(
+                FilePullResponsePayload(
+                    kind: .filePullResponse,
+                    requestID: requestID,
+                    relativePath: ProtocolFormats.normalizeTransferRelativePath(relativePath, fallbackName: ""),
+                    accepted: accepted,
+                    message: message
+                )
+            ))
+        } catch {
+            addLog("响应远端拉取请求失败：\(error.localizedDescription)")
         }
     }
 
@@ -969,6 +1137,18 @@ final class RoomController: NSObject, ObservableObject {
         snapshot.peerClientID = ""
     }
 
+    private func clearRemoteDirectoryBrowser() {
+        pendingRemoteDirectoryRequestID = ""
+        pendingRemotePullRequestID = ""
+        snapshot.remoteDirectoryPath = ""
+        snapshot.remoteDirectoryShareName = ""
+        snapshot.remoteDirectoryEntries = []
+        snapshot.remoteDirectoryLoading = false
+        snapshot.remoteDirectoryError = ""
+        snapshot.remoteDirectoryLastUpdatedAt = 0
+        snapshot.remotePullStatus = ""
+    }
+
     private func resetSession() {
         pendingOutgoingResumeTask?.cancel()
         session?.close()
@@ -988,6 +1168,7 @@ final class RoomController: NSObject, ObservableObject {
         snapshot.channelReady = false
         snapshot.secureChannelReady = false
         snapshot.connectionDiagnostics = .init()
+        clearRemoteDirectoryBrowser()
     }
 
     private func disconnectInternal(updateFeedback: Bool, reason: String) {

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "p2p-android"
+rootProject.name = "p2p-nas-transfer-android"
 include(":app")

@@ -97,4 +97,44 @@ class TransferControlJsonCodecTest {
     assertTrue(json.contains("transfer failed"))
     assertTrue(json.contains("file_error"))
   }
+
+  @Test
+  fun decodeMessageParsesRemoteDirectoryResponse() {
+    val message = TransferControlJsonCodec.decodeMessage(
+      """
+      {
+        "kind": "file_list_response",
+        "requestId": "dir-1",
+        "directoryPath": "videos",
+        "shareName": "Movies",
+        "entries": [
+          {
+            "name": "trailers",
+            "relativePath": "videos/trailers",
+            "entryType": "directory",
+            "size": 0,
+            "mimeType": "",
+            "modifiedAt": 42
+          },
+          {
+            "name": "demo.mp4",
+            "relativePath": "videos/demo.mp4",
+            "entryType": "file",
+            "size": 2048,
+            "mimeType": "video/mp4",
+            "modifiedAt": 84
+          }
+        ],
+        "error": ""
+      }
+      """.trimIndent()
+    )
+
+    val payload = (message as TransferControlMessage.FileListResponse).payload
+    assertEquals("dir-1", payload.requestId)
+    assertEquals("Movies", payload.shareName)
+    assertEquals(2, payload.entries.size)
+    assertEquals("directory", payload.entries.first().entryType)
+    assertEquals("video/mp4", payload.entries.last().mimeType)
+  }
 }

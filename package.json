@@ -1,5 +1,5 @@
 {
-  "name": "p2p-transfer",
+  "name": "p2p-nas-transfer",
   "private": true,
   "type": "module",
   "pnpm": {

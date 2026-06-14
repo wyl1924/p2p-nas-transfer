@@ -35,7 +35,11 @@ export const TRANSFER_CONTROL_KINDS = Object.freeze({
   FILE_RESUME_REQUEST: "file_resume_request",
   FILE_RESUME_ACK: "file_resume_ack",
   FILE_COMPLETE: "file_complete",
-  FILE_ERROR: "file_error"
+  FILE_ERROR: "file_error",
+  FILE_LIST_REQUEST: "file_list_request",
+  FILE_LIST_RESPONSE: "file_list_response",
+  FILE_PULL_REQUEST: "file_pull_request",
+  FILE_PULL_RESPONSE: "file_pull_response"
 });
 
 const ENVELOPE_TYPES = new Set(Object.values(MESSAGE_TYPES));

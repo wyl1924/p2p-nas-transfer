@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,7 @@ const { app, BrowserWindow, dialog, ipcMain, session: electronSession } = electr
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const APP_DISPLAY_NAME = "轻传 NAS";
 
 const peerId = generateClientId();
 const discoveryService = new LanDiscoveryService({ peerId });
@@ -26,7 +27,7 @@ const lanSignalServer = new LanSignalServer();
 
 let mainWindow = null;
 let lanReceiverState = null;
-let lanReceiverDeviceName = app.getName();
+let lanReceiverDeviceName = APP_DISPLAY_NAME;
 let lanReceiverRefreshTimer = null;
 
 function sanitizeFileName(fileName) {
@@ -59,6 +60,88 @@ function sanitizeRelativeFilePath(relativePath, fallbackName) {
 
   const fileName = sanitizeFileName(segments.pop() || fallbackName);
   return path.join(...segments, fileName);
+}
+
+function normalizeSharedRelativePath(relativePath) {
+  return String(relativePath || "")
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\.\/+/, "")
+    .split("/")
+    .map((segment) => segment.trim())
+    .filter((segment) => segment && segment !== "." && segment !== "..")
+    .join("/");
+}
+
+function normalizePathForComparison(value) {
+  return process.platform === "win32" ? value.toLowerCase() : value;
+}
+
+function resolveSharedTargetPath(rootPath, relativePath = "") {
+  const normalizedRootPath = String(rootPath || "").trim();
+  if (!normalizedRootPath) {
+    throw new Error("rootPath is required");
+  }
+
+  const resolvedRootPath = path.resolve(normalizedRootPath);
+  const normalizedRelativePath = normalizeSharedRelativePath(relativePath);
+  const resolvedTargetPath = normalizedRelativePath
+    ? path.resolve(resolvedRootPath, ...normalizedRelativePath.split("/"))
+    : resolvedRootPath;
+  const comparableRootPath = normalizePathForComparison(resolvedRootPath);
+  const comparableTargetPath = normalizePathForComparison(resolvedTargetPath);
+  const rootPrefix = comparableRootPath.endsWith(path.sep) ? comparableRootPath : `${comparableRootPath}${path.sep}`;
+
+  if (comparableTargetPath !== comparableRootPath && !comparableTargetPath.startsWith(rootPrefix)) {
+    throw new Error("shared path escapes selected root");
+  }
+
+  return {
+    resolvedRootPath,
+    normalizedRelativePath,
+    resolvedTargetPath
+  };
+}
+
+function resolveMimeType(filePath) {
+  const extension = path.extname(filePath).toLowerCase();
+  switch (extension) {
+    case ".mp4":
+      return "video/mp4";
+    case ".mkv":
+      return "video/x-matroska";
+    case ".mov":
+      return "video/quicktime";
+    case ".avi":
+      return "video/x-msvideo";
+    case ".mp3":
+      return "audio/mpeg";
+    case ".wav":
+      return "audio/wav";
+    case ".flac":
+      return "audio/flac";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    case ".png":
+      return "image/png";
+    case ".gif":
+      return "image/gif";
+    case ".webp":
+      return "image/webp";
+    case ".pdf":
+      return "application/pdf";
+    case ".txt":
+      return "text/plain";
+    case ".md":
+      return "text/markdown";
+    case ".json":
+      return "application/json";
+    case ".zip":
+      return "application/zip";
+    default:
+      return "application/octet-stream";
+  }
 }
 
 async function pathExists(filePath) {
@@ -100,6 +183,95 @@ async function writeReceivedFileToDirectory(directoryPath, payload = {}) {
   const uniquePath = await ensureUniqueFilePath(requestedPath);
   await writeReceivedFileToPath(uniquePath, payload.buffer);
   return uniquePath;
+}
+
+async function listSharedDirectory(rootPath, directoryPath = "") {
+  const { resolvedRootPath, normalizedRelativePath, resolvedTargetPath } = resolveSharedTargetPath(
+    rootPath,
+    directoryPath
+  );
+  const rootStat = await stat(resolvedRootPath);
+  if (!rootStat.isDirectory()) {
+    throw new Error("shared root is not a directory");
+  }
+
+  const targetStat = await stat(resolvedTargetPath);
+  if (!targetStat.isDirectory()) {
+    throw new Error("requested shared path is not a directory");
+  }
+
+  const entries = await readdir(resolvedTargetPath, {
+    withFileTypes: true
+  });
+  const normalizedEntries = [];
+
+  for (const entry of entries) {
+    const entryPath = path.join(resolvedTargetPath, entry.name);
+    let entryStat;
+
+    try {
+      entryStat = await stat(entryPath);
+    } catch {
+      continue;
+    }
+
+    const entryType = entryStat.isDirectory() ? "directory" : entryStat.isFile() ? "file" : "";
+    if (!entryType) {
+      continue;
+    }
+
+    const relativeEntryPath = normalizedRelativePath
+      ? `${normalizedRelativePath}/${entry.name}`
+      : entry.name;
+
+    normalizedEntries.push({
+      name: entry.name,
+      relativePath: relativeEntryPath,
+      entryType,
+      size: entryType === "file" ? entryStat.size : 0,
+      mimeType: entryType === "file" ? resolveMimeType(entryPath) : "",
+      modifiedAt: Math.floor(entryStat.mtimeMs)
+    });
+  }
+
+  normalizedEntries.sort((left, right) => {
+    if (left.entryType !== right.entryType) {
+      return left.entryType === "directory" ? -1 : 1;
+    }
+
+    return left.name.localeCompare(right.name, undefined, {
+      numeric: true,
+      sensitivity: "base"
+    });
+  });
+
+  return {
+    rootPath: resolvedRootPath,
+    shareName: path.basename(resolvedRootPath) || resolvedRootPath,
+    directoryPath: normalizedRelativePath,
+    entries: normalizedEntries
+  };
+}
+
+async function resolveSharedFileDescriptor(rootPath, relativePath = "") {
+  const { resolvedRootPath, normalizedRelativePath, resolvedTargetPath } = resolveSharedTargetPath(
+    rootPath,
+    relativePath
+  );
+  const fileStat = await stat(resolvedTargetPath);
+  if (!fileStat.isFile()) {
+    throw new Error("requested shared path is not a file");
+  }
+
+  return {
+    rootPath: resolvedRootPath,
+    filePath: resolvedTargetPath,
+    name: path.basename(resolvedTargetPath),
+    relativePath: normalizedRelativePath || path.basename(resolvedTargetPath),
+    size: fileStat.size,
+    mimeType: resolveMimeType(resolvedTargetPath),
+    modifiedAt: Math.floor(fileStat.mtimeMs)
+  };
 }
 
 function toBuffer(binaryPayload) {
@@ -297,7 +469,7 @@ async function bootstrap() {
   });
 
   ipcMain.handle("app:get-config", () => ({
-    appName: app.getName(),
+    appName: APP_DISPLAY_NAME,
     peerId,
     defaultSignalUrl: normalizeSignalUrl(
       process.env.VITE_DEFAULT_SIGNAL_URL ?? "ws://127.0.0.1:8080/ws"
@@ -306,7 +478,7 @@ async function bootstrap() {
   }));
 
   ipcMain.handle("lan:start-receiver", async (_event, payload = {}) => {
-    lanReceiverDeviceName = payload.deviceName || app.getName();
+    lanReceiverDeviceName = payload.deviceName || APP_DISPLAY_NAME;
     await lanSignalServer.start();
     const receiverState = await refreshLanReceiverSession("manual");
 
@@ -397,6 +569,32 @@ async function bootstrap() {
       filePath
     };
   });
+  ipcMain.handle("file:pick-shared-directory", async () => {
+    const targetWindow = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+    const result = await dialog.showOpenDialog(targetWindow, {
+      title: "选择要共享给已连接设备的目录",
+      defaultPath: app.getPath("documents"),
+      properties: ["openDirectory"]
+    });
+
+    if (result.canceled || result.filePaths.length === 0) {
+      return {
+        canceled: true
+      };
+    }
+
+    return {
+      canceled: false,
+      directoryPath: result.filePaths[0],
+      shareName: path.basename(result.filePaths[0]) || result.filePaths[0]
+    };
+  });
+  ipcMain.handle("file:list-shared-directory", async (_event, payload = {}) =>
+    listSharedDirectory(payload.rootPath, payload.directoryPath)
+  );
+  ipcMain.handle("file:resolve-shared-file", async (_event, payload = {}) =>
+    resolveSharedFileDescriptor(payload.rootPath, payload.relativePath)
+  );
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

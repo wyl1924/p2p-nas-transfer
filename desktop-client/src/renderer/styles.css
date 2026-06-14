@@ -550,6 +550,67 @@ select {
   gap: 12px;
 }
 
+.breadcrumb-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.breadcrumb-button {
+  border: 1px solid rgba(73, 57, 33, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 252, 246, 0.92);
+  color: #6a5946;
+  font: inherit;
+  padding: 6px 10px;
+  cursor: pointer;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.breadcrumb-button:hover {
+  transform: translateY(-1px);
+  border-color: rgba(45, 111, 84, 0.32);
+  box-shadow: 0 12px 24px rgba(45, 111, 84, 0.08);
+}
+
+.breadcrumb-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+  transform: none;
+  box-shadow: none;
+}
+
+.remote-share-list {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+  display: grid;
+  gap: 10px;
+}
+
+.remote-share-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.remote-share-main,
+.remote-share-actions {
+  display: grid;
+  gap: 4px;
+}
+
+.remote-share-actions {
+  justify-items: end;
+}
+
 .queue-list {
   list-style: none;
   padding: 0;

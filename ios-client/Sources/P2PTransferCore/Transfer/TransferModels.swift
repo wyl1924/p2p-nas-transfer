@@ -21,6 +21,16 @@ struct OutgoingQueueItemSnapshot: Equatable, Identifiable {
     let mimeType: String
 }
 
+struct RemoteDirectoryEntrySnapshot: Equatable, Identifiable {
+    let id: String
+    let name: String
+    let relativePath: String
+    let entryType: String
+    let size: Int64
+    let mimeType: String
+    let modifiedAt: Int64
+}
+
 struct TransferProgressSnapshot: Equatable {
     let transferID: String
     let name: String

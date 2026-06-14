@@ -25,6 +25,22 @@ enum TransferControlJSONCodec {
         try encode(payload)
     }
 
+    static func encodeFileListRequestPayload(_ payload: FileListRequestPayload) throws -> String {
+        try encode(payload)
+    }
+
+    static func encodeFileListResponsePayload(_ payload: FileListResponsePayload) throws -> String {
+        try encode(payload)
+    }
+
+    static func encodeFilePullRequestPayload(_ payload: FilePullRequestPayload) throws -> String {
+        try encode(payload)
+    }
+
+    static func encodeFilePullResponsePayload(_ payload: FilePullResponsePayload) throws -> String {
+        try encode(payload)
+    }
+
     static func decodeMessage(_ rawMessage: String) throws -> TransferControlMessage {
         let object = try jsonObject(from: rawMessage)
         let kindRawValue = object["kind"] as? String ?? ""
@@ -44,6 +60,14 @@ enum TransferControlJSONCodec {
             return .fileComplete(try decodePayload(FileCompletePayload.self, from: object))
         case .fileError:
             return .fileError(try decodePayload(FileErrorPayload.self, from: object))
+        case .fileListRequest:
+            return .fileListRequest(try decodePayload(FileListRequestPayload.self, from: object))
+        case .fileListResponse:
+            return .fileListResponse(try decodePayload(FileListResponsePayload.self, from: object))
+        case .filePullRequest:
+            return .filePullRequest(try decodePayload(FilePullRequestPayload.self, from: object))
+        case .filePullResponse:
+            return .filePullResponse(try decodePayload(FilePullResponsePayload.self, from: object))
         }
     }
 

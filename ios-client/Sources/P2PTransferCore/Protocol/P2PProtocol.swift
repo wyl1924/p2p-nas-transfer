@@ -40,4 +40,8 @@ enum TransferControlKind: String, Codable {
     case fileResumeAck = "file_resume_ack"
     case fileComplete = "file_complete"
     case fileError = "file_error"
+    case fileListRequest = "file_list_request"
+    case fileListResponse = "file_list_response"
+    case filePullRequest = "file_pull_request"
+    case filePullResponse = "file_pull_response"
 }

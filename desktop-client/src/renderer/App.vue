@@ -64,7 +64,7 @@ const nativeDesktopApi = window.p2pDesktop ?? null;
 const desktopApi = nativeDesktopApi ?? {
   async getConfig() {
     return {
-      appName: "P2P 互传",
+      appName: "轻传 NAS",
       peerId: generateClientId(),
       defaultSignalUrl: "ws://127.0.0.1:8080/ws",
       defaultStunUrls: ["stun:stun.l.google.com:19302"]
@@ -116,6 +116,17 @@ const desktopApi = nativeDesktopApi ?? {
     return {
       filePath: ""
     };
+  },
+  async pickSharedDirectory() {
+    return {
+      canceled: true
+    };
+  },
+  async listSharedDirectory() {
+    throw new Error("当前运行环境不支持共享目录浏览");
+  },
+  async resolveSharedFile() {
+    throw new Error("当前运行环境不支持共享目录拉取");
   }
 };
 
@@ -213,7 +224,7 @@ function createSignalProbeState(payload = {}) {
 }
 
 const state = reactive({
-  appName: "P2P 互传",
+  appName: "轻传 NAS",
   deviceName: "",
   peerId: generateClientId(),
   signalUrl: "",
@@ -244,7 +255,17 @@ const state = reactive({
   dropzoneActive: false,
   outgoingTransfer: null,
   incomingTransfer: null,
-  transferHistory: []
+  transferHistory: [],
+  sharedDirectoryRootPath: "",
+  sharedDirectoryName: "",
+  sharedDirectoryError: "",
+  remoteDirectoryPath: "",
+  remoteDirectoryShareName: "",
+  remoteDirectoryEntries: [],
+  remoteDirectoryLoading: false,
+  remoteDirectoryError: "",
+  remoteDirectoryLastUpdatedAt: 0,
+  remotePullStatus: ""
 });
 
 let removePeersListener = () => {};
@@ -260,6 +281,8 @@ let dropzoneDragDepth = 0;
 let qrScannerStream = null;
 let qrScannerTimer = null;
 let qrScannerBusy = false;
+let pendingRemoteDirectoryRequestId = "";
+let pendingRemotePullRequestId = "";
 
 const canCreateRoom = computed(() => Boolean(state.signalUrl));
 const canProbeSignalServer = computed(() => Boolean(normalizeSignalUrl(state.signalUrl)) && !state.signalProbe.checking);
@@ -284,6 +307,7 @@ const canUseNativeSave = computed(() => Boolean(nativeDesktopApi?.saveReceivedFi
 const canUseNativeBatchSave = computed(
   () => Boolean(nativeDesktopApi?.pickReceivedDirectory && nativeDesktopApi?.saveReceivedFileToDirectory)
 );
+const canChooseSharedDirectory = computed(() => Boolean(nativeDesktopApi?.pickSharedDirectory));
 const canClearFinishedQueueEntries = computed(() =>
   state.fileQueue.some((entry) => ["completed", "skipped"].includes(entry.status))
 );
@@ -305,6 +329,9 @@ const canCopyConnectionDiagnostics = computed(
     )
 );
 const canCopySignalProbeSummary = computed(() => Boolean(state.signalProbe.checkedAt));
+const canBrowseRemoteDirectory = computed(
+  () => Boolean(state.channelReady && state.secureChannelReady && !state.remoteDirectoryLoading)
+);
 const queuedFileCount = computed(() => state.fileQueue.filter((entry) => entry.status === "queued").length);
 const activeRoomInvitePayload = computed(() => {
   if (!state.activeRoomCode || !state.activeRoomSignalUrl) {
@@ -508,6 +535,61 @@ const lanDiscoverySummary = computed(() => {
     hint: "同 WiFi 路径只走本地发现和本地握手，不消耗公网服务端流量；每次接入后会自动刷新配对口令。"
   };
 });
+const sharedDirectorySummary = computed(() => {
+  if (!canChooseSharedDirectory.value) {
+    return {
+      title: "当前运行环境不支持共享目录",
+      detail: "只有 Electron 桌面客户端才能作为第一阶段共享目录宿主。",
+      hint: "移动端当前先承担远端浏览和主动拉取角色。"
+    };
+  }
+
+  if (!state.sharedDirectoryRootPath) {
+    return {
+      title: "尚未选择共享目录",
+      detail: "选择一个本地目录后，当前已连接对端就可以浏览并主动拉取文件。",
+      hint: "这不会替代现有文件发送按钮，只是额外开放一条“远端来拉”的路径。"
+    };
+  }
+
+  return {
+    title: `正在共享 ${state.sharedDirectoryName || "本地目录"}`,
+    detail: "对端现在可以请求目录列表，并按文件发起主动拉取。",
+    hint: "第一阶段不做系统级同步或真流式视频，仍然通过现有加密分片链路传输。"
+  };
+});
+const remoteDirectoryPathLabel = computed(() => state.remoteDirectoryPath || "/");
+const remoteDirectoryUpdatedLabel = computed(() =>
+  state.remoteDirectoryLastUpdatedAt ? formatTimestamp(state.remoteDirectoryLastUpdatedAt) : "尚未刷新"
+);
+const remoteDirectoryBreadcrumbs = computed(() => {
+  const pathValue = normalizeDirectoryPath(state.remoteDirectoryPath);
+  if (!pathValue) {
+    return [
+      {
+        label: "/",
+        path: ""
+      }
+    ];
+  }
+
+  const breadcrumbs = [
+    {
+      label: "/",
+      path: ""
+    }
+  ];
+  const segments = pathValue.split("/");
+
+  for (let index = 0; index < segments.length; index += 1) {
+    breadcrumbs.push({
+      label: segments[index],
+      path: segments.slice(0, index + 1).join("/")
+    });
+  }
+
+  return breadcrumbs;
+});
 
 function addLog(message) {
   state.logs.unshift({
@@ -535,6 +617,36 @@ function applyLanReceiverState(payload = {}) {
 
 function isLanPeerExpired(peer) {
   return Boolean(peer?.expiresAt && Number(peer.expiresAt) <= Date.now());
+}
+
+function localizeSharedEntryType(value) {
+  switch (value) {
+    case "directory":
+      return "目录";
+    case "file":
+      return "文件";
+    default:
+      return value || "--";
+  }
+}
+
+function formatSharedEntryMeta(entry) {
+  if (!entry) {
+    return "--";
+  }
+
+  const parts = [localizeSharedEntryType(entry.entryType)];
+  if (entry.entryType === "file") {
+    parts.push(formatBytes(entry.size));
+  }
+  if (entry.mimeType) {
+    parts.push(entry.mimeType);
+  }
+  if (entry.modifiedAt) {
+    parts.push(new Date(entry.modifiedAt).toLocaleString());
+  }
+
+  return parts.join(" · ");
 }
 
 function clearActiveRemoteRoom() {
@@ -691,6 +803,37 @@ function formatTransferPathLabel(payload) {
 function hasExtraRelativePath(payload) {
   const relativePath = formatTransferPathLabel(payload);
   return Boolean(relativePath && relativePath !== (payload?.name ?? ""));
+}
+
+function normalizeDirectoryPath(value) {
+  return normalizeTransferRelativePath(value, "");
+}
+
+function createQueueEntryFromSharedFileDescriptor(descriptor) {
+  return {
+    id: generateClientId(),
+    file: null,
+    name: descriptor.name,
+    relativePath: normalizeTransferRelativePath(descriptor.relativePath, descriptor.name),
+    size: Number(descriptor.size) || 0,
+    mimeType: descriptor.mimeType || "application/octet-stream",
+    sourcePath: descriptor.filePath || "",
+    status: "queued",
+    error: "",
+    lastUpdatedAt: Date.now()
+  };
+}
+
+function resetRemoteDirectoryBrowser() {
+  pendingRemoteDirectoryRequestId = "";
+  pendingRemotePullRequestId = "";
+  state.remoteDirectoryLoading = false;
+  state.remoteDirectoryPath = "";
+  state.remoteDirectoryShareName = "";
+  state.remoteDirectoryEntries = [];
+  state.remoteDirectoryError = "";
+  state.remoteDirectoryLastUpdatedAt = 0;
+  state.remotePullStatus = "";
 }
 
 function resolveRoomJoinInput(value) {
@@ -1515,6 +1658,7 @@ function resetSession() {
   state.connectionState = "idle";
   state.iceState = "new";
   resetConnectionDiagnostics();
+  resetRemoteDirectoryBrowser();
   markTransferFailed("连接已关闭");
 }
 
@@ -2075,6 +2219,18 @@ async function handlePeerPayload(payload) {
       addLog(`对端传输报错：${payload.message}`);
       markTransferFailed(payload.message);
       break;
+    case TRANSFER_CONTROL_KINDS.FILE_LIST_REQUEST:
+      await handleIncomingFileListRequest(payload);
+      break;
+    case TRANSFER_CONTROL_KINDS.FILE_LIST_RESPONSE:
+      handleIncomingFileListResponse(payload);
+      break;
+    case TRANSFER_CONTROL_KINDS.FILE_PULL_REQUEST:
+      await handleIncomingFilePullRequest(payload);
+      break;
+    case TRANSFER_CONTROL_KINDS.FILE_PULL_RESPONSE:
+      handleIncomingFilePullResponse(payload);
+      break;
     default:
       addLog(`对端控制消息：${JSON.stringify(payload)}`);
   }
@@ -2254,6 +2410,245 @@ async function finalizeIncomingTransfer(payload) {
     })
   );
   addLog(`文件已接收并校验完成：${formatTransferPathLabel(state.incomingTransfer)}`);
+}
+
+async function chooseSharedDirectory() {
+  if (typeof desktopApi.pickSharedDirectory !== "function") {
+    throw new Error("当前运行环境不支持共享目录");
+  }
+
+  const result = await desktopApi.pickSharedDirectory();
+  if (result?.canceled || !result?.directoryPath) {
+    addLog("已取消选择共享目录");
+    return;
+  }
+
+  state.sharedDirectoryRootPath = result.directoryPath;
+  state.sharedDirectoryName = result.shareName || result.directoryPath.split(/[\\/]/).pop() || "shared";
+  state.sharedDirectoryError = "";
+  addLog(`已选择共享目录：${state.sharedDirectoryRootPath}`);
+  ElMessage.success("共享目录已更新");
+}
+
+function clearSharedDirectory() {
+  if (!state.sharedDirectoryRootPath) {
+    return;
+  }
+
+  addLog(`已清空共享目录：${state.sharedDirectoryRootPath}`);
+  state.sharedDirectoryRootPath = "";
+  state.sharedDirectoryName = "";
+  state.sharedDirectoryError = "";
+}
+
+async function requestRemoteDirectory(directoryPath = "") {
+  if (!session || !state.channelReady) {
+    throw new Error("数据通道尚未就绪");
+  }
+
+  if (!secureChannel || !state.secureChannelReady) {
+    throw new Error("端到端加密握手尚未完成");
+  }
+
+  const normalizedDirectoryPath = normalizeDirectoryPath(directoryPath);
+  pendingRemoteDirectoryRequestId = generateClientId();
+  state.remoteDirectoryLoading = true;
+  state.remoteDirectoryError = "";
+  state.remotePullStatus = "";
+
+  session.sendJSON({
+    kind: TRANSFER_CONTROL_KINDS.FILE_LIST_REQUEST,
+    requestId: pendingRemoteDirectoryRequestId,
+    directoryPath: normalizedDirectoryPath
+  });
+  addLog(`已请求远端目录：${normalizedDirectoryPath || "/"}`);
+}
+
+async function openRemoteDirectory(entry) {
+  if (entry?.entryType !== "directory") {
+    return;
+  }
+
+  await requestRemoteDirectory(entry.relativePath);
+}
+
+async function openRemoteDirectoryParent() {
+  const normalizedDirectoryPath = normalizeDirectoryPath(state.remoteDirectoryPath);
+  if (!normalizedDirectoryPath) {
+    return;
+  }
+
+  const segments = normalizedDirectoryPath.split("/");
+  segments.pop();
+  await requestRemoteDirectory(segments.join("/"));
+}
+
+async function requestRemoteFile(entry) {
+  if (!entry || entry.entryType !== "file") {
+    return;
+  }
+
+  if (!session || !state.channelReady) {
+    throw new Error("数据通道尚未就绪");
+  }
+
+  if (!secureChannel || !state.secureChannelReady) {
+    throw new Error("端到端加密握手尚未完成");
+  }
+
+  pendingRemotePullRequestId = generateClientId();
+  state.remotePullStatus = `已请求远端发送 ${entry.relativePath}`;
+  session.sendJSON({
+    kind: TRANSFER_CONTROL_KINDS.FILE_PULL_REQUEST,
+    requestId: pendingRemotePullRequestId,
+    relativePath: normalizeTransferRelativePath(entry.relativePath, entry.name)
+  });
+  addLog(`已请求远端发送：${entry.relativePath}`);
+}
+
+async function respondWithRemoteDirectory(payload, response = {}) {
+  session?.sendJSON({
+    kind: TRANSFER_CONTROL_KINDS.FILE_LIST_RESPONSE,
+    requestId: payload.requestId,
+    directoryPath: normalizeDirectoryPath(payload.directoryPath),
+    shareName: response.shareName || "",
+    entries: Array.isArray(response.entries) ? response.entries : [],
+    error: response.error || ""
+  });
+}
+
+async function handleIncomingFileListRequest(payload) {
+  if (!payload?.requestId) {
+    return;
+  }
+
+  if (!state.sharedDirectoryRootPath) {
+    await respondWithRemoteDirectory(payload, {
+      error: "对端当前还没有选择共享目录"
+    });
+    return;
+  }
+
+  if (typeof desktopApi.listSharedDirectory !== "function") {
+    await respondWithRemoteDirectory(payload, {
+      error: "当前运行环境不支持共享目录浏览"
+    });
+    return;
+  }
+
+  try {
+    const result = await desktopApi.listSharedDirectory({
+      rootPath: state.sharedDirectoryRootPath,
+      directoryPath: payload.directoryPath
+    });
+
+    await respondWithRemoteDirectory(payload, {
+      shareName: result?.shareName || state.sharedDirectoryName,
+      entries: Array.isArray(result?.entries) ? result.entries : []
+    });
+    addLog(`已响应远端目录请求：${normalizeDirectoryPath(payload.directoryPath) || "/"}`);
+  } catch (error) {
+    await respondWithRemoteDirectory(payload, {
+      error: error.message
+    });
+  }
+}
+
+function handleIncomingFileListResponse(payload) {
+  if (pendingRemoteDirectoryRequestId && payload.requestId !== pendingRemoteDirectoryRequestId) {
+    return;
+  }
+
+  pendingRemoteDirectoryRequestId = "";
+  state.remoteDirectoryLoading = false;
+  state.remoteDirectoryPath = normalizeDirectoryPath(payload.directoryPath);
+  state.remoteDirectoryShareName = payload.shareName || "";
+  state.remoteDirectoryEntries = Array.isArray(payload.entries) ? payload.entries : [];
+  state.remoteDirectoryError = payload.error || "";
+  state.remoteDirectoryLastUpdatedAt = Date.now();
+
+  if (state.remoteDirectoryError) {
+    addLog(`远端目录请求失败：${state.remoteDirectoryError}`);
+    return;
+  }
+
+  addLog(
+    `已收到远端目录 ${state.remoteDirectoryPath || "/"}，共 ${state.remoteDirectoryEntries.length} 个条目`
+  );
+}
+
+function respondToFilePullRequest(payload, response = {}) {
+  session?.sendJSON({
+    kind: TRANSFER_CONTROL_KINDS.FILE_PULL_RESPONSE,
+    requestId: payload.requestId,
+    relativePath: normalizeTransferRelativePath(payload.relativePath, ""),
+    accepted: Boolean(response.accepted),
+    message: response.message || ""
+  });
+}
+
+async function handleIncomingFilePullRequest(payload) {
+  if (!payload?.requestId) {
+    return;
+  }
+
+  if (!state.sharedDirectoryRootPath) {
+    respondToFilePullRequest(payload, {
+      accepted: false,
+      message: "对端当前还没有选择共享目录"
+    });
+    return;
+  }
+
+  if (typeof desktopApi.resolveSharedFile !== "function") {
+    respondToFilePullRequest(payload, {
+      accepted: false,
+      message: "当前运行环境不支持共享目录拉取"
+    });
+    return;
+  }
+
+  try {
+    const descriptor = await desktopApi.resolveSharedFile({
+      rootPath: state.sharedDirectoryRootPath,
+      relativePath: payload.relativePath
+    });
+    const hadQueuedEntries = state.fileQueue.some((entry) => entry.status === "queued");
+    const queueEntry = createQueueEntryFromSharedFileDescriptor(descriptor);
+    state.fileQueue.push(queueEntry);
+    syncPersistedOutgoingQueue();
+    const queueBusy = Boolean(
+      hadQueuedEntries ||
+        (state.outgoingTransfer && ["hashing", "negotiating", "sending"].includes(state.outgoingTransfer.status))
+    );
+
+    respondToFilePullRequest(payload, {
+      accepted: true,
+      message: queueBusy
+        ? `已加入发送队列，稍后开始传输 ${descriptor.relativePath}`
+        : `正在准备发送 ${descriptor.relativePath}`
+    });
+    addLog(`对端请求拉取：${descriptor.relativePath}`);
+
+    await processQueuedFiles().catch((error) => {
+      addLog(`远端拉取文件已入队，但暂未开始发送：${error.message}`);
+    });
+  } catch (error) {
+    respondToFilePullRequest(payload, {
+      accepted: false,
+      message: error.message
+    });
+  }
+}
+
+function handleIncomingFilePullResponse(payload) {
+  if (pendingRemotePullRequestId && payload.requestId !== pendingRemotePullRequestId) {
+    return;
+  }
+
+  pendingRemotePullRequestId = "";
+  state.remotePullStatus = payload.message || (payload.accepted ? "远端已接受拉取请求" : "远端拒绝了拉取请求");
+  addLog(`远端拉取响应：${state.remotePullStatus}`);
 }
 
 function openFilePicker() {
@@ -2801,6 +3196,7 @@ function disconnectSignaling() {
   }
   state.signalingConnected = false;
   clearActiveRemoteRoom();
+  resetRemoteDirectoryBrowser();
   setConnectionFeedback({
     level: "neutral",
     title: "已断开信令",
@@ -3343,6 +3739,101 @@ onBeforeUnmount(() => {
             下载已校验文件
           </a>
           <p v-if="state.incomingTransfer.error" class="error-text">{{ state.incomingTransfer.error }}</p>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <h2>轻量 NAS</h2>
+          <span class="meta">共享目录浏览 + 主动拉取</span>
+        </div>
+
+        <div class="transfer-card">
+          <div class="transfer-header">
+            <strong>{{ sharedDirectorySummary.title }}</strong>
+            <span class="tag-badge">{{ state.sharedDirectoryName || "桌面端共享源" }}</span>
+          </div>
+          <p class="transfer-detail">{{ sharedDirectorySummary.detail }}</p>
+          <div class="action-row">
+            <el-button type="primary" plain :disabled="!canChooseSharedDirectory" @click="runWithToast(chooseSharedDirectory)">
+              选择共享目录
+            </el-button>
+            <el-button plain :disabled="!state.sharedDirectoryRootPath" @click="clearSharedDirectory">
+              清空共享目录
+            </el-button>
+          </div>
+          <p class="path-text">{{ state.sharedDirectoryRootPath || "当前还没有选择共享目录" }}</p>
+          <small class="meta">{{ sharedDirectorySummary.hint }}</small>
+        </div>
+
+        <div class="transfer-card">
+          <div class="transfer-header">
+            <strong>远端目录浏览</strong>
+            <span class="tag-badge">{{ state.remoteDirectoryShareName || "未刷新" }}</span>
+          </div>
+          <div class="action-row">
+            <el-button type="primary" :disabled="!canBrowseRemoteDirectory" @click="runWithToast(() => requestRemoteDirectory(state.remoteDirectoryPath))">
+              {{ state.remoteDirectoryLoading ? "刷新中..." : "浏览远端共享" }}
+            </el-button>
+            <el-button plain :disabled="!state.remoteDirectoryPath || state.remoteDirectoryLoading" @click="runWithToast(openRemoteDirectoryParent)">
+              返回上级
+            </el-button>
+            <span class="meta">当前目录：{{ remoteDirectoryPathLabel }}</span>
+          </div>
+          <div class="breadcrumb-row">
+            <button
+              v-for="crumb in remoteDirectoryBreadcrumbs"
+              :key="crumb.path || 'root'"
+              class="breadcrumb-button"
+              type="button"
+              :disabled="state.remoteDirectoryLoading && crumb.path === state.remoteDirectoryPath"
+              @click="runWithToast(() => requestRemoteDirectory(crumb.path))"
+            >
+              {{ crumb.label }}
+            </button>
+          </div>
+          <p v-if="state.remoteDirectoryError" class="error-text">{{ state.remoteDirectoryError }}</p>
+          <p v-else class="path-text">
+            远端共享：{{ state.remoteDirectoryShareName || "--" }} · 最后刷新 {{ remoteDirectoryUpdatedLabel }}
+          </p>
+          <p v-if="state.remotePullStatus" class="transfer-detail">{{ state.remotePullStatus }}</p>
+          <ul class="remote-share-list">
+            <li v-for="entry in state.remoteDirectoryEntries" :key="entry.relativePath">
+              <div class="remote-share-main">
+                <strong>{{ entry.name }}</strong>
+                <small class="path-text">{{ entry.relativePath }}</small>
+                <small>{{ formatSharedEntryMeta(entry) }}</small>
+              </div>
+              <div class="remote-share-actions">
+                <el-button
+                  v-if="entry.entryType === 'directory'"
+                  plain
+                  size="small"
+                  :disabled="state.remoteDirectoryLoading"
+                  @click="runWithToast(() => openRemoteDirectory(entry))"
+                >
+                  进入目录
+                </el-button>
+                <el-button
+                  v-else
+                  type="primary"
+                  plain
+                  size="small"
+                  :disabled="!canBrowseRemoteDirectory"
+                  @click="runWithToast(() => requestRemoteFile(entry))"
+                >
+                  拉取文件
+                </el-button>
+              </div>
+            </li>
+            <li v-if="state.remoteDirectoryEntries.length === 0" class="empty-history">
+              {{
+                state.remoteDirectoryError
+                  ? "远端共享目录当前不可用。"
+                  : "还没有拿到远端目录列表。连接完成后点击“浏览远端共享”即可请求。"
+              }}
+            </li>
+          </ul>
         </div>
       </article>
 

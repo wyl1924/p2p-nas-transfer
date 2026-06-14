@@ -91,6 +91,73 @@ struct FileErrorPayload: Codable, Equatable {
     }
 }
 
+struct SharedDirectoryEntryPayload: Codable, Equatable {
+    let name: String
+    let relativePath: String
+    let entryType: String
+    let size: Int64
+    let mimeType: String
+    let modifiedAt: Int64
+}
+
+struct FileListRequestPayload: Codable, Equatable {
+    let kind: TransferControlKind
+    let requestID: String
+    let directoryPath: String
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case requestID = "requestId"
+        case directoryPath
+    }
+}
+
+struct FileListResponsePayload: Codable, Equatable {
+    let kind: TransferControlKind
+    let requestID: String
+    let directoryPath: String
+    let shareName: String
+    let entries: [SharedDirectoryEntryPayload]
+    let error: String
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case requestID = "requestId"
+        case directoryPath
+        case shareName
+        case entries
+        case error
+    }
+}
+
+struct FilePullRequestPayload: Codable, Equatable {
+    let kind: TransferControlKind
+    let requestID: String
+    let relativePath: String
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case requestID = "requestId"
+        case relativePath
+    }
+}
+
+struct FilePullResponsePayload: Codable, Equatable {
+    let kind: TransferControlKind
+    let requestID: String
+    let relativePath: String
+    let accepted: Bool
+    let message: String
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case requestID = "requestId"
+        case relativePath
+        case accepted
+        case message
+    }
+}
+
 enum TransferControlMessage: Equatable {
     case hello(HelloPayload)
     case fileManifest(FileManifestPayload)
@@ -98,5 +165,9 @@ enum TransferControlMessage: Equatable {
     case fileResumeAck(FileResumeAckPayload)
     case fileComplete(FileCompletePayload)
     case fileError(FileErrorPayload)
+    case fileListRequest(FileListRequestPayload)
+    case fileListResponse(FileListResponsePayload)
+    case filePullRequest(FilePullRequestPayload)
+    case filePullResponse(FilePullResponsePayload)
     case unknown(String)
 }

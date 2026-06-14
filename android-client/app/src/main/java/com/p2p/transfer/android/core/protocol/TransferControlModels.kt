@@ -57,3 +57,41 @@ data class FileErrorPayload(
   val kind: String = TransferControlKind.FILE_ERROR.wireValue,
   val message: String,
 )
+
+data class SharedDirectoryEntryPayload(
+  val name: String,
+  val relativePath: String,
+  val entryType: String,
+  val size: Long,
+  val mimeType: String,
+  val modifiedAt: Long,
+)
+
+data class FileListRequestPayload(
+  val kind: String = TransferControlKind.FILE_LIST_REQUEST.wireValue,
+  val requestId: String,
+  val directoryPath: String,
+)
+
+data class FileListResponsePayload(
+  val kind: String = TransferControlKind.FILE_LIST_RESPONSE.wireValue,
+  val requestId: String,
+  val directoryPath: String,
+  val shareName: String,
+  val entries: List<SharedDirectoryEntryPayload>,
+  val error: String = "",
+)
+
+data class FilePullRequestPayload(
+  val kind: String = TransferControlKind.FILE_PULL_REQUEST.wireValue,
+  val requestId: String,
+  val relativePath: String,
+)
+
+data class FilePullResponsePayload(
+  val kind: String = TransferControlKind.FILE_PULL_RESPONSE.wireValue,
+  val requestId: String,
+  val relativePath: String,
+  val accepted: Boolean,
+  val message: String,
+)

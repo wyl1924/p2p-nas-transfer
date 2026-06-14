@@ -21,6 +21,15 @@ data class OutgoingQueueItemSnapshot(
   val mimeType: String,
 )
 
+data class RemoteDirectoryEntrySnapshot(
+  val name: String,
+  val relativePath: String,
+  val entryType: String,
+  val size: Long,
+  val mimeType: String,
+  val modifiedAt: Long,
+)
+
 data class TransferProgressSnapshot(
   val transferId: String,
   val name: String,
