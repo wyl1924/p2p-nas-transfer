@@ -19,6 +19,7 @@ import {
   canResumeIncomingTransfer,
   createIncomingTransfer,
   createOutgoingTransfer,
+  createPeerMessageHandler,
   createTransferHistoryEntry,
   digestArrayBuffer,
   estimateRemainingSeconds,
@@ -59,14 +60,25 @@ import { createQrCodeSvg } from "./services/qrCode.js";
 import { detectQrCode, isQrCodeDetectionSupported, loadQrDetectableImage } from "./services/qrScanner.js";
 import { SignalingClient } from "./services/signalingClient";
 import { WebRTCSession } from "./services/webrtcSession";
+import {
+  buildWebRoomShareUrl,
+  extractRoomJoinParamsFromLocation,
+  isSecureCryptoContext,
+  resolveWebSignalUrl
+} from "./services/webRuntime.js";
 
+const brandLogoUrl = `${import.meta.env.BASE_URL}logo-mohe-bear.png`;
 const nativeDesktopApi = window.p2pDesktop ?? null;
+const isWebMode = !nativeDesktopApi;
+const secureCryptoAvailable = isSecureCryptoContext();
 const desktopApi = nativeDesktopApi ?? {
   async getConfig() {
     return {
-      appName: "轻传 NAS",
+      appName: "墨盒轻传",
       peerId: generateClientId(),
-      defaultSignalUrl: "ws://127.0.0.1:8080/ws",
+      defaultSignalUrl: resolveWebSignalUrl({
+        envSignalUrl: import.meta.env?.VITE_DEFAULT_SIGNAL_URL || ""
+      }),
       defaultStunUrls: ["stun:stun.l.google.com:19302"]
     };
   },
@@ -146,19 +158,15 @@ const qrPairingState = reactive({
   active: false,
   starting: false,
   scanningImage: false,
-  status: "正在检查二维码识别能力。",
-  error: "",
-  lastPayload: ""
+  error: ""
 });
 
 function createConnectionFeedback(payload = {}) {
   return {
     level: payload.level ?? "neutral",
     title: payload.title ?? "准备就绪",
-    message: payload.message ?? "请选择局域网设备，或创建/加入一个公网直连房间。",
-    hint:
-      payload.hint ??
-      "同 WiFi 走本地发现和本地握手；跨网络通过信令和 STUN 建立公网 P2P 直连。"
+    message: payload.message ?? "",
+    hint: payload.hint ?? ""
   };
 }
 
@@ -224,9 +232,10 @@ function createSignalProbeState(payload = {}) {
 }
 
 const state = reactive({
-  appName: "轻传 NAS",
+  appName: "墨盒轻传",
   deviceName: "",
   peerId: generateClientId(),
+  defaultSignalUrl: "",
   signalUrl: "",
   roomCode: "",
   activeRoomCode: "",
@@ -243,6 +252,10 @@ const state = reactive({
   channelReady: false,
   secureChannelReady: false,
   secureChannelAlgorithm: SECURE_CHANNEL_ALGORITHM,
+  showAdvanced: false,
+  showWebRemoteShare: false,
+  autoDownloadReceived: isWebMode,
+  webQrMode: "web",
   logs: [],
   nearbyPeers: [],
   pendingLanRequest: null,
@@ -332,7 +345,6 @@ const canCopySignalProbeSummary = computed(() => Boolean(state.signalProbe.check
 const canBrowseRemoteDirectory = computed(
   () => Boolean(state.channelReady && state.secureChannelReady && !state.remoteDirectoryLoading)
 );
-const queuedFileCount = computed(() => state.fileQueue.filter((entry) => entry.status === "queued").length);
 const activeRoomInvitePayload = computed(() => {
   if (!state.activeRoomCode || !state.activeRoomSignalUrl) {
     return "";
@@ -347,8 +359,26 @@ const activeRoomInvitePayload = computed(() => {
     return "";
   }
 });
+const activeRoomWebShareUrl = computed(() => {
+  if (!state.activeRoomCode) {
+    return "";
+  }
+
+  return buildWebRoomShareUrl({
+    roomId: state.activeRoomCode,
+    signalUrl: state.activeRoomSignalUrl || state.signalUrl,
+    defaultSignalUrl: state.defaultSignalUrl
+  });
+});
+const activeRoomQrPayload = computed(() => {
+  if (isWebMode && state.webQrMode === "web" && activeRoomWebShareUrl.value) {
+    return activeRoomWebShareUrl.value;
+  }
+
+  return activeRoomInvitePayload.value;
+});
 const activeRoomQrPreview = computed(() => {
-  if (!activeRoomInvitePayload.value) {
+  if (!activeRoomQrPayload.value) {
     return {
       svg: "",
       error: ""
@@ -357,7 +387,7 @@ const activeRoomQrPreview = computed(() => {
 
   try {
     return {
-      svg: createQrCodeSvg(activeRoomInvitePayload.value, {
+      svg: createQrCodeSvg(activeRoomQrPayload.value, {
         scale: 6,
         border: 3
       }),
@@ -370,13 +400,47 @@ const activeRoomQrPreview = computed(() => {
     };
   }
 });
+const connectionSummary = computed(() => {
+  if (state.channelReady && state.secureChannelReady) {
+    return {
+      label: "已加密",
+      tone: "ready"
+    };
+  }
+
+  if (state.channelReady) {
+    return {
+      label: "加密握手中",
+      tone: "pending"
+    };
+  }
+
+  if (state.connectionType === "failed" || state.connectionState === "failed") {
+    return {
+      label: "连接失败",
+      tone: "error"
+    };
+  }
+
+  if (["connecting", "checking"].includes(state.connectionState) || state.activeRoomCode) {
+    return {
+      label: state.connectionType === "idle" ? "等待加入" : "连接中",
+      tone: "pending"
+    };
+  }
+
+  return {
+    label: "等待配对",
+    tone: "idle"
+  };
+});
 const activeRoomExpiryLabel = computed(() => {
   if (!state.activeRoomExpiresAt) {
     return "未设置";
   }
 
   const expiresAt = new Date(state.activeRoomExpiresAt);
-  return `${expiresAt.toLocaleDateString()} ${expiresAt.toLocaleTimeString()}`;
+  return expiresAt.toLocaleTimeString();
 });
 const activeRoomExpired = computed(() => Boolean(state.activeRoomExpiresAt && state.activeRoomExpiresAt <= Date.now()));
 const lanReceiverExpiryLabel = computed(() => {
@@ -415,17 +479,6 @@ const signalProbeSummary = computed(() =>
     `最后检查：${signalProbeCheckedLabel.value}`
   ].join("\n")
 );
-const qrPairingAvailabilityLabel = computed(() => {
-  if (!qrPairingState.supportChecked) {
-    return "检测中";
-  }
-
-  if (qrPairingState.active) {
-    return "扫码中";
-  }
-
-  return qrPairingState.supported ? "可用" : "不可用";
-});
 const connectionDiagnosticsRouteLabel = computed(() => localizeConnectionRoute(state.connectionDiagnostics.route));
 const connectionDiagnosticsLastUpdatedLabel = computed(() =>
   state.connectionDiagnostics.lastUpdatedAt ? formatTimestamp(state.connectionDiagnostics.lastUpdatedAt) : "尚未采集"
@@ -485,83 +538,13 @@ const outgoingProgress = computed(() => progressPercent(state.outgoingTransfer?.
 const incomingProgress = computed(() =>
   progressPercent(state.incomingTransfer?.receivedBytes, state.incomingTransfer?.size)
 );
-const transferReadyHint = computed(() => {
-  if (canSendFile.value) {
-    return "当前会话与端到端加密都已就绪，可发送文件或整个文件夹";
-  }
-
-  if (state.channelReady) {
-    return "数据通道已连通，正在协商端到端加密密钥";
-  }
-
-  return "请先连接对端设备";
-});
 const dropzoneTitle = computed(() => {
   if (!canSendFile.value) {
-    return "请先连接对端设备";
+    return state.channelReady ? "正在加密…" : "配对后可发送";
   }
 
-  return state.dropzoneActive ? "松手即可加入发送队列" : "拖拽文件或文件夹到这里";
+  return state.dropzoneActive ? "松开发送" : "拖入文件或文件夹";
 });
-const dropzoneHint = computed(() => {
-  if (!canSendFile.value) {
-    return state.channelReady
-      ? "当前正在协商端到端加密密钥，完成后即可拖拽单文件、多文件和整个文件夹。"
-      : "完成局域网或公网 P2P 连接后，就可以直接拖拽单文件、多文件和整个文件夹。";
-  }
-
-  return "目录结构会按相对路径一起发送，可与按钮选择器混合使用。";
-});
-const lanDiscoverySummary = computed(() => {
-  if (!state.lanReceiverActive) {
-    return {
-      title: "局域网接收器未开启",
-      detail: "先开启接收器，当前设备才会在同 WiFi 下被其他客户端发现。",
-      hint: "开启后会广播本机局域网直连入口，不经过公网信令，并附带短时有效的配对口令。"
-    };
-  }
-
-  if (state.nearbyPeers.length === 0) {
-    return {
-      title: "正在等待附近设备",
-      detail: "当前还没有发现同 WiFi 设备。",
-      hint: "确认两台设备在同一 WiFi、双方都已开启接收器，并允许系统局域网权限。配对口令会自动刷新。"
-    };
-  }
-
-  return {
-    title: `已发现 ${state.nearbyPeers.length} 台附近设备`,
-    detail: "可以直接点选下方设备发起局域网直连。",
-    hint: "同 WiFi 路径只走本地发现和本地握手，不消耗公网服务端流量；每次接入后会自动刷新配对口令。"
-  };
-});
-const sharedDirectorySummary = computed(() => {
-  if (!canChooseSharedDirectory.value) {
-    return {
-      title: "当前运行环境不支持共享目录",
-      detail: "只有 Electron 桌面客户端才能作为第一阶段共享目录宿主。",
-      hint: "移动端当前先承担远端浏览和主动拉取角色。"
-    };
-  }
-
-  if (!state.sharedDirectoryRootPath) {
-    return {
-      title: "尚未选择共享目录",
-      detail: "选择一个本地目录后，当前已连接对端就可以浏览并主动拉取文件。",
-      hint: "这不会替代现有文件发送按钮，只是额外开放一条“远端来拉”的路径。"
-    };
-  }
-
-  return {
-    title: `正在共享 ${state.sharedDirectoryName || "本地目录"}`,
-    detail: "对端现在可以请求目录列表，并按文件发起主动拉取。",
-    hint: "第一阶段不做系统级同步或真流式视频，仍然通过现有加密分片链路传输。"
-  };
-});
-const remoteDirectoryPathLabel = computed(() => state.remoteDirectoryPath || "/");
-const remoteDirectoryUpdatedLabel = computed(() =>
-  state.remoteDirectoryLastUpdatedAt ? formatTimestamp(state.remoteDirectoryLastUpdatedAt) : "尚未刷新"
-);
 const remoteDirectoryBreadcrumbs = computed(() => {
   const pathValue = normalizeDirectoryPath(state.remoteDirectoryPath);
   if (!pathValue) {
@@ -883,10 +866,6 @@ async function refreshQrScannerSupport() {
   } finally {
     qrPairingState.supportChecked = true;
   }
-
-  qrPairingState.status = qrPairingState.supported
-    ? "可通过摄像头或二维码截图自动导入邀请串。"
-    : "当前运行环境暂不支持二维码识别，请复制邀请串手动加入。";
 }
 
 function clearQrScannerTimer() {
@@ -896,7 +875,7 @@ function clearQrScannerTimer() {
   }
 }
 
-function stopQrScanner(preserveStatus = false) {
+function stopQrScanner() {
   clearQrScannerTimer();
   qrScannerBusy = false;
 
@@ -914,12 +893,6 @@ function stopQrScanner(preserveStatus = false) {
 
   qrPairingState.active = false;
   qrPairingState.starting = false;
-
-  if (!preserveStatus) {
-    qrPairingState.status = qrPairingState.supported
-      ? "可通过摄像头或二维码截图自动导入邀请串。"
-      : "当前运行环境暂不支持二维码识别，请复制邀请串手动加入。";
-  }
 }
 
 function resolveCameraAccessError(error) {
@@ -981,9 +954,8 @@ async function startQrScanner() {
     throw new Error("当前运行环境不支持摄像头访问。");
   }
 
-  stopQrScanner(true);
+  stopQrScanner();
   qrPairingState.error = "";
-  qrPairingState.status = "正在请求摄像头权限...";
   qrPairingState.starting = true;
   qrPairingState.active = true;
 
@@ -1006,12 +978,10 @@ async function startQrScanner() {
     scannerVideoRef.value.srcObject = qrScannerStream;
     await scannerVideoRef.value.play?.();
 
-    qrPairingState.status = "将二维码放入取景框中，识别后会自动尝试加入房间。";
     scheduleQrScannerDetection();
   } catch (error) {
-    stopQrScanner(true);
+    stopQrScanner();
     qrPairingState.error = resolveCameraAccessError(error);
-    qrPairingState.status = "摄像头扫码未开启，可改用二维码图片识别。";
     throw new Error(qrPairingState.error);
   } finally {
     qrPairingState.starting = false;
@@ -1039,11 +1009,9 @@ async function applyScannedRoomJoin(rawValue, sourceLabel) {
   }
 
   qrPairingState.error = "";
-  qrPairingState.lastPayload = payload;
-  qrPairingState.status = `已通过${sourceLabel}识别房间 ${resolved.roomId}，正在尝试加入。`;
   state.roomCode = payload;
   addLog(`已通过${sourceLabel}识别房间 ${resolved.roomId}`);
-  stopQrScanner(true);
+  stopQrScanner();
 
   await joinRemoteRoom();
   ElMessage.success(`已通过${sourceLabel}导入并发起加入房间 ${resolved.roomId}`);
@@ -1062,7 +1030,6 @@ async function onQrImageSelected(event) {
 
   qrPairingState.error = "";
   qrPairingState.scanningImage = true;
-  qrPairingState.status = "正在识别二维码图片...";
   let detectableImage = null;
 
   try {
@@ -1071,7 +1038,6 @@ async function onQrImageSelected(event) {
     await applyScannedRoomJoin(payload, "二维码图片");
   } catch (error) {
     qrPairingState.error = error.message;
-    qrPairingState.status = "二维码图片识别失败，请更换清晰截图或改用摄像头。";
     addLog(error.message);
     ElMessage.error(error.message);
   } finally {
@@ -1325,7 +1291,7 @@ function defaultFailureHint(mode) {
     return "确认两台设备在同一 WiFi、两端都已开启接收器，并允许本机局域网访问与防火墙放行。";
   }
 
-  return "当前 MVP 不带 TURN。对称 NAT、部分校园网和部分蜂窝网络下，跨网直连可能会失败。";
+  return "检查信令地址和网络，必要时配置 TURN。";
 }
 
 function setConnectionFeedback(payload = {}) {
@@ -1467,12 +1433,13 @@ function updateSecureChannelState(isReady, algorithm = SECURE_CHANNEL_ALGORITHM)
   state.secureChannelAlgorithm = algorithm || SECURE_CHANNEL_ALGORITHM;
 }
 
-async function sendSecureHello() {
+async function sendSecureHello(isActive) {
   if (!session || !secureChannel) {
     return;
   }
 
   const cryptoPayload = await secureChannel.createHelloPayload();
+  if (!isActive()) return;
   session.sendJSON({
     kind: TRANSFER_CONTROL_KINDS.HELLO,
     deviceName: state.deviceName,
@@ -1481,7 +1448,7 @@ async function sendSecureHello() {
   });
 }
 
-async function handleSecureHello(payload) {
+async function handleSecureHello(payload, isActive) {
   if (!payload?.crypto) {
     throw new Error("对端未提供端到端加密握手信息");
   }
@@ -1492,7 +1459,7 @@ async function handleSecureHello(payload) {
 
   await secureChannel.acceptHelloPayload(payload.crypto);
 
-  if (!secureChannel.isReady() || state.secureChannelReady) {
+  if (!isActive() || !secureChannel.isReady() || state.secureChannelReady) {
     return;
   }
 
@@ -1732,8 +1699,10 @@ function bindSession(nextSession, connectionType) {
   session = nextSession;
   secureChannel = new SecureChannel();
   state.connectionType = connectionType;
+  const isActive = () => session === nextSession && state.channelReady;
 
   session.addEventListener("connection-state", (event) => {
+    if (session !== nextSession) return;
     state.connectionState = event.detail;
     addLog(`连接状态：${localizePeerState(event.detail)}`);
     void refreshConnectionDiagnostics({
@@ -1746,6 +1715,7 @@ function bindSession(nextSession, connectionType) {
   });
 
   session.addEventListener("ice-state", (event) => {
+    if (session !== nextSession) return;
     state.iceState = event.detail;
     void refreshConnectionDiagnostics({
       silent: true
@@ -1757,6 +1727,7 @@ function bindSession(nextSession, connectionType) {
   });
 
   session.addEventListener("channel-open", () => {
+    if (session !== nextSession) return;
     state.channelReady = true;
     addLog("数据通道已打开");
     void refreshConnectionDiagnostics({
@@ -1769,12 +1740,14 @@ function bindSession(nextSession, connectionType) {
       message: "数据通道已打开，正在协商端到端加密密钥...",
       hint: "完成加密握手后才会开始发送文件。"
     });
-    void sendSecureHello().catch((error) => {
+    void sendSecureHello(isActive).catch((error) => {
+      if (!isActive()) return;
       failConnectionAttempt(connectionType, `端到端加密握手发送失败：${error.message}`);
     });
   });
 
   session.addEventListener("channel-close", () => {
+    if (session !== nextSession) return;
     const hadOpenChannel = state.channelReady;
     state.channelReady = false;
     updateSecureChannelState(false, SECURE_CHANNEL_ALGORITHM);
@@ -1797,11 +1770,16 @@ function bindSession(nextSession, connectionType) {
     });
   });
 
-  session.addEventListener("channel-message", (event) => {
-    void handlePeerPayload(event.detail).catch((error) => {
+  const receive = createPeerMessageHandler({
+    isActive,
+    onMessage: handlePeerPayload,
+    onError(error) {
       addLog(`对端消息处理异常：${error.message}`);
       ElMessage.error(error.message);
-    });
+    }
+  });
+  session.addEventListener("channel-message", (event) => {
+    void receive(event.detail);
   });
 }
 
@@ -1917,36 +1895,71 @@ async function handleSignalMessage(message) {
 }
 
 async function createRemoteRoom() {
+  if (!secureCryptoAvailable) {
+    throw new Error("当前页面不是 HTTPS 安全环境，浏览器已禁用 Web Crypto，请通过 HTTPS 或 localhost 访问");
+  }
+
+  if (state.activeRoomCode || state.channelReady) {
+    disconnectSignaling();
+    resetSession();
+  }
+
   state.signalUrl = normalizeSignalUrl(state.signalUrl);
   const client = await ensureSignalingClient();
   client.createRoom({ deviceName: state.deviceName });
 }
 
 async function joinRemoteRoom() {
+  if (!secureCryptoAvailable) {
+    throw new Error("当前页面不是 HTTPS 安全环境，浏览器已禁用 Web Crypto，请通过 HTTPS 或 localhost 访问");
+  }
+
   const resolved = resolveRoomJoinInput(state.roomCode);
   if (!isValidRoomCode(resolved.roomId)) {
-    throw new Error("请输入 6 位房间号或有效邀请串");
+    throw new Error("请输入 6 位房间号、网页链接或有效邀请串");
   }
 
   if (!resolved.signalUrl) {
     throw new Error("邀请串中缺少可用的信令地址");
   }
 
-  if (resolved.signalUrl !== normalizeSignalUrl(state.signalUrl)) {
+  if (
+    resolved.signalUrl !== normalizeSignalUrl(state.signalUrl) ||
+    (state.activeRoomCode && state.activeRoomCode !== resolved.roomId)
+  ) {
     disconnectSignaling();
+    resetSession();
+  }
+
+  if (resolved.signalUrl !== normalizeSignalUrl(state.signalUrl)) {
     state.signalUrl = resolved.signalUrl;
-    addLog(`已根据邀请串切换信令地址：${resolved.signalUrl}`);
+    addLog(`已根据邀请链接切换信令地址：${resolved.signalUrl}`);
   } else {
     state.signalUrl = resolved.signalUrl;
   }
 
   if (resolved.inviteMode) {
     state.roomCode = resolved.roomId;
-    addLog(`已解析邀请串并提取房间号：${resolved.roomId}`);
+    addLog(`已解析邀请链接并提取房间号：${resolved.roomId}`);
   }
 
   const client = await ensureSignalingClient();
   client.joinRoom(resolved.roomId);
+}
+
+function leaveRoomAndDisconnect() {
+  disconnectSignaling();
+  resetSession();
+  ElMessage.info("已断开连接");
+}
+
+function resetSignalUrlToDefault() {
+  if (!state.defaultSignalUrl) {
+    return;
+  }
+
+  state.signalUrl = state.defaultSignalUrl;
+  ElMessage.success("已恢复默认信令地址");
 }
 
 async function copyActiveRoomCode() {
@@ -1957,6 +1970,16 @@ async function copyActiveRoomCode() {
   await copyTextToClipboard(state.activeRoomCode);
   addLog(`已复制房间号：${state.activeRoomCode}`);
   ElMessage.success("已复制房间号");
+}
+
+async function copyActiveRoomWebShareUrl() {
+  if (!activeRoomWebShareUrl.value) {
+    throw new Error("当前还没有可复制的网页直达链接");
+  }
+
+  await copyTextToClipboard(activeRoomWebShareUrl.value);
+  addLog("已复制网页直达链接（发给对方打开即可自动加入房间）");
+  ElMessage.success("已复制网页链接");
 }
 
 async function copyActiveRoomInvite() {
@@ -2187,9 +2210,9 @@ async function handleIncomingLanOffer(request) {
   }
 }
 
-async function handlePeerPayload(payload) {
+async function handlePeerPayload(payload, isActive) {
   if (payload instanceof ArrayBuffer) {
-    await handleIncomingChunk(payload);
+    await handleIncomingChunk(payload, isActive);
     return;
   }
 
@@ -2201,10 +2224,10 @@ async function handlePeerPayload(payload) {
   switch (payload.kind) {
     case TRANSFER_CONTROL_KINDS.HELLO:
       addLog(`对端握手：${payload.deviceName}`);
-      await handleSecureHello(payload);
+      await handleSecureHello(payload, isActive);
       break;
     case TRANSFER_CONTROL_KINDS.FILE_MANIFEST:
-      await handleIncomingManifest(payload);
+      await handleIncomingManifest(payload, isActive);
       break;
     case TRANSFER_CONTROL_KINDS.FILE_RESUME_REQUEST:
       consumeResumeRequest(payload);
@@ -2213,20 +2236,20 @@ async function handlePeerPayload(payload) {
       prepareIncomingTransferForResumeAck(payload);
       break;
     case TRANSFER_CONTROL_KINDS.FILE_COMPLETE:
-      await finalizeIncomingTransfer(payload);
+      await finalizeIncomingTransfer(payload, isActive);
       break;
     case TRANSFER_CONTROL_KINDS.FILE_ERROR:
       addLog(`对端传输报错：${payload.message}`);
       markTransferFailed(payload.message);
       break;
     case TRANSFER_CONTROL_KINDS.FILE_LIST_REQUEST:
-      await handleIncomingFileListRequest(payload);
+      await handleIncomingFileListRequest(payload, isActive);
       break;
     case TRANSFER_CONTROL_KINDS.FILE_LIST_RESPONSE:
       handleIncomingFileListResponse(payload);
       break;
     case TRANSFER_CONTROL_KINDS.FILE_PULL_REQUEST:
-      await handleIncomingFilePullRequest(payload);
+      await handleIncomingFilePullRequest(payload, isActive);
       break;
     case TRANSFER_CONTROL_KINDS.FILE_PULL_RESPONSE:
       handleIncomingFilePullResponse(payload);
@@ -2236,11 +2259,12 @@ async function handlePeerPayload(payload) {
   }
 }
 
-async function handleIncomingManifest(payload) {
+async function handleIncomingManifest(payload, isActive) {
   if (!state.secureChannelReady) {
     throw new Error("端到端加密握手尚未完成，已拒绝接收文件清单");
   }
 
+  state.remotePullStatus = "";
   let resumeFromChunk = 0;
   let receivedBytes = 0;
 
@@ -2264,6 +2288,7 @@ async function handleIncomingManifest(payload) {
       addLog(`读取续传缓存失败：${error.message}`);
       return null;
     });
+    if (!isActive()) return;
 
     state.incomingTransfer = createIncomingTransfer(payload);
     state.incomingTransfer.status = "negotiating";
@@ -2303,7 +2328,7 @@ async function handleIncomingManifest(payload) {
   });
 }
 
-async function handleIncomingChunk(arrayBuffer) {
+async function handleIncomingChunk(arrayBuffer, isActive) {
   if (!state.incomingTransfer || state.incomingTransfer.status !== "receiving") {
     addLog("收到二进制分片，但当前没有活跃接收任务");
     return;
@@ -2317,6 +2342,7 @@ async function handleIncomingChunk(arrayBuffer) {
     transferId: state.incomingTransfer.id,
     expectedChunkIndex: state.incomingTransfer.receivedChunks.length + 1
   });
+  if (!isActive()) return;
 
   state.incomingTransfer.receivedChunks.push(decryptedChunk.buffer);
   state.incomingTransfer.receivedBytes += decryptedChunk.buffer.byteLength;
@@ -2334,7 +2360,7 @@ async function handleIncomingChunk(arrayBuffer) {
   );
 }
 
-async function finalizeIncomingTransfer(payload) {
+async function finalizeIncomingTransfer(payload, isActive) {
   if (!state.incomingTransfer || state.incomingTransfer.id !== payload.transferId) {
     addLog("收到文件完成通知，但当前没有匹配的接收任务");
     return;
@@ -2347,6 +2373,7 @@ async function finalizeIncomingTransfer(payload) {
   });
   const arrayBuffer = await blob.arrayBuffer();
   const digest = await digestArrayBuffer(arrayBuffer);
+  if (!isActive()) return;
 
   if (blob.size !== state.incomingTransfer.size) {
     state.incomingTransfer.status = "failed";
@@ -2360,17 +2387,12 @@ async function finalizeIncomingTransfer(payload) {
     throw new Error(state.incomingTransfer.error);
   }
 
-  const downloadUrl = URL.createObjectURL(blob);
   await flushIncomingPersistQueue();
+  if (!isActive()) return;
   await deletePersistedIncomingTransfer(state.incomingTransfer).catch((error) => {
     addLog(`删除续传缓存失败：${error.message}`);
   });
-  state.incomingTransfer.downloadUrl = downloadUrl;
-  state.incomingTransfer.verified = true;
-  state.incomingTransfer.status = "completed";
-  updateIncomingStatusDetail("校验完成，可保存到本地");
-  state.incomingTransfer.receivedChunks = [];
-  state.incomingTransfer.remainingSeconds = 0;
+  if (!isActive()) return;
 
   let cachedLocally = false;
   if (canPersistReceivedFileLocally(state.incomingTransfer)) {
@@ -2387,6 +2409,7 @@ async function finalizeIncomingTransfer(payload) {
       addLog(`写入已接收文件缓存失败：${error.message}`);
       return false;
     });
+    if (!isActive()) return;
   } else {
     addLog(
       `已接收 ${formatTransferPathLabel(state.incomingTransfer)}，但文件超过 ${formatBytes(
@@ -2394,6 +2417,14 @@ async function finalizeIncomingTransfer(payload) {
       )}，重启后只保留记录与已保存路径`
     );
   }
+
+  const downloadUrl = URL.createObjectURL(blob);
+  state.incomingTransfer.downloadUrl = downloadUrl;
+  state.incomingTransfer.verified = true;
+  state.incomingTransfer.status = "completed";
+  updateIncomingStatusDetail("校验完成，可保存到本地");
+  state.incomingTransfer.receivedChunks = [];
+  state.incomingTransfer.remainingSeconds = 0;
 
   rememberTransfer(
     createTransferHistoryEntry({
@@ -2410,6 +2441,12 @@ async function finalizeIncomingTransfer(payload) {
     })
   );
   addLog(`文件已接收并校验完成：${formatTransferPathLabel(state.incomingTransfer)}`);
+
+  if (isWebMode && state.autoDownloadReceived) {
+    triggerBrowserDownload(downloadUrl, state.incomingTransfer.name);
+    addLog(`已自动触发浏览器下载：${formatTransferPathLabel(state.incomingTransfer)}`);
+    ElMessage.success(`已接收 ${state.incomingTransfer.name}，正在下载`);
+  }
 }
 
 async function chooseSharedDirectory() {
@@ -2517,7 +2554,7 @@ async function respondWithRemoteDirectory(payload, response = {}) {
   });
 }
 
-async function handleIncomingFileListRequest(payload) {
+async function handleIncomingFileListRequest(payload, isActive) {
   if (!payload?.requestId) {
     return;
   }
@@ -2541,6 +2578,7 @@ async function handleIncomingFileListRequest(payload) {
       rootPath: state.sharedDirectoryRootPath,
       directoryPath: payload.directoryPath
     });
+    if (!isActive()) return;
 
     await respondWithRemoteDirectory(payload, {
       shareName: result?.shareName || state.sharedDirectoryName,
@@ -2548,6 +2586,7 @@ async function handleIncomingFileListRequest(payload) {
     });
     addLog(`已响应远端目录请求：${normalizeDirectoryPath(payload.directoryPath) || "/"}`);
   } catch (error) {
+    if (!isActive()) return;
     await respondWithRemoteDirectory(payload, {
       error: error.message
     });
@@ -2587,7 +2626,7 @@ function respondToFilePullRequest(payload, response = {}) {
   });
 }
 
-async function handleIncomingFilePullRequest(payload) {
+async function handleIncomingFilePullRequest(payload, isActive) {
   if (!payload?.requestId) {
     return;
   }
@@ -2613,6 +2652,7 @@ async function handleIncomingFilePullRequest(payload) {
       rootPath: state.sharedDirectoryRootPath,
       relativePath: payload.relativePath
     });
+    if (!isActive()) return;
     const hadQueuedEntries = state.fileQueue.some((entry) => entry.status === "queued");
     const queueEntry = createQueueEntryFromSharedFileDescriptor(descriptor);
     state.fileQueue.push(queueEntry);
@@ -2634,6 +2674,7 @@ async function handleIncomingFilePullRequest(payload) {
       addLog(`远端拉取文件已入队，但暂未开始发送：${error.message}`);
     });
   } catch (error) {
+    if (!isActive()) return;
     respondToFilePullRequest(payload, {
       accepted: false,
       message: error.message
@@ -2647,7 +2688,7 @@ function handleIncomingFilePullResponse(payload) {
   }
 
   pendingRemotePullRequestId = "";
-  state.remotePullStatus = payload.message || (payload.accepted ? "远端已接受拉取请求" : "远端拒绝了拉取请求");
+  state.remotePullStatus = payload.accepted ? "已请求" : payload.message || "拉取失败";
   addLog(`远端拉取响应：${state.remotePullStatus}`);
 }
 
@@ -3218,7 +3259,8 @@ onMounted(async () => {
   const config = await desktopApi.getConfig();
   state.appName = config.appName;
   state.peerId = config.peerId;
-  state.deviceName = `${config.appName} ${navigator.platform}`;
+  state.deviceName = `${config.appName} ${isWebMode ? "Web" : navigator.platform}`;
+  state.defaultSignalUrl = config.defaultSignalUrl;
   state.signalUrl = config.defaultSignalUrl;
   state.currentIceServers = config.defaultStunUrls.map((url) => ({ urls: [url] }));
   applyLanReceiverState(await desktopApi.getLanReceiverState().catch(() => ({})));
@@ -3288,6 +3330,26 @@ onMounted(async () => {
       state.lanLastRefreshedAt = Date.now();
     }
   });
+
+  const urlJoinParams = extractRoomJoinParamsFromLocation();
+  if (urlJoinParams.roomId) {
+    if (urlJoinParams.signalUrl) {
+      state.signalUrl = urlJoinParams.signalUrl;
+    }
+    state.roomCode = urlJoinParams.roomId;
+    addLog(`从页面链接检测到房间号 ${urlJoinParams.roomId}，正在自动加入`);
+
+    if (typeof window !== "undefined" && typeof window.history?.replaceState === "function") {
+      const cleanedUrl = new URL(window.location.href);
+      cleanedUrl.searchParams.delete("room");
+      cleanedUrl.searchParams.delete("signal");
+      window.history.replaceState({}, "", cleanedUrl.toString());
+    }
+
+    if (secureCryptoAvailable) {
+      void runWithToast(joinRemoteRoom);
+    }
+  }
 });
 
 onBeforeUnmount(() => {
@@ -3299,7 +3361,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("dragover", preventWindowFileDrop);
   window.removeEventListener("drop", preventWindowFileDrop);
   disconnectSignaling();
-  stopQrScanner(true);
+  stopQrScanner();
   resetSession();
   resetDropzoneState();
   revokeTransferUrls();
@@ -3307,7 +3369,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'is-web-mode': isWebMode }">
     <input ref="filePickerRef" class="hidden-input" type="file" multiple @change="onFileSelected" />
     <input
       ref="folderPickerRef"
@@ -3326,30 +3388,43 @@ onBeforeUnmount(() => {
       @change="onQrImageSelected"
     />
 
-    <section class="hero">
-      <div>
-        <p class="eyebrow">MVP 路径</p>
+    <header class="hero">
+      <div class="hero-brand">
+        <img class="brand-logo" :src="brandLogoUrl" alt="墨盒熊" width="60" height="60" />
         <h1>{{ state.appName }}</h1>
-        <p class="hero-copy">
-          同 WiFi 走本地发现与本地握手；跨网络走 WebSocket 信令加 STUN 打洞，文件始终设备直传。
-        </p>
       </div>
       <div class="status-strip">
-        <span class="status-pill">{{ localizeConnectionType(state.connectionType) }}</span>
-        <span class="status-pill">{{ localizePeerState(state.connectionState) }}</span>
-        <span class="status-pill">{{ localizePeerState(state.iceState) }}</span>
-        <span class="status-pill">{{ localizeChannelStatus(state.channelReady) }}</span>
-        <span class="status-pill">{{ localizeSecureChannelStatus(state.secureChannelReady, state.channelReady) }}</span>
+        <span class="status-pill" role="status" :data-tone="connectionSummary.tone">
+          {{ connectionSummary.label }}
+        </span>
+        <el-button plain :aria-expanded="state.showAdvanced" @click="state.showAdvanced = !state.showAdvanced">
+          {{ state.showAdvanced ? "收起" : "设置与诊断" }}
+        </el-button>
+        <a
+          v-if="isWebMode"
+          class="release-link"
+          href="https://github.com/wyl1924/p2p-nas-transfer/releases"
+          target="_blank"
+          rel="noopener noreferrer"
+        >下载中心</a>
       </div>
-    </section>
+    </header>
 
-    <section class="connection-banner" :data-level="state.connectionFeedback.level">
+    <section v-if="isWebMode && !secureCryptoAvailable" class="connection-banner" data-level="error" role="alert">
+      请使用 HTTPS 或本机 localhost 访问。
+    </section>
+    <section
+      v-else-if="['warning', 'error'].includes(state.connectionFeedback.level)"
+      class="connection-banner"
+      :data-level="state.connectionFeedback.level"
+      role="alert"
+    >
       <strong>{{ state.connectionFeedback.title }}</strong>
-      <p>{{ state.connectionFeedback.message }}</p>
-      <small>{{ state.connectionFeedback.hint }}</small>
+      <p v-if="state.connectionFeedback.level === 'error'">{{ state.connectionFeedback.message }}</p>
+      <small v-if="state.showAdvanced">{{ state.connectionFeedback.hint }}</small>
     </section>
 
-    <section class="panel diagnostics-panel">
+    <section v-if="state.showAdvanced" class="panel diagnostics-panel">
       <div class="panel-header">
         <h2>连接诊断</h2>
         <span class="meta">最后刷新：{{ connectionDiagnosticsLastUpdatedLabel }}</span>
@@ -3361,7 +3436,6 @@ onBeforeUnmount(() => {
         <el-button plain :disabled="!canCopyConnectionDiagnostics" @click="runWithToast(copyConnectionDiagnostics)">
           复制诊断摘要
         </el-button>
-        <span class="meta">用于确认当前是否走局域网 host、公网打洞，或根本没有选中可用路径。</span>
       </div>
       <div class="diagnostic-advisor" :data-level="connectionAdvisor.level">
         <div class="transfer-header">
@@ -3372,7 +3446,6 @@ onBeforeUnmount(() => {
         <ul v-if="connectionAdvisor.recommendations.length" class="advice-list">
           <li v-for="recommendation in connectionAdvisor.recommendations" :key="recommendation">{{ recommendation }}</li>
         </ul>
-        <small class="meta">这份分析会结合信令自检、ICE 状态、候选类型和当前 MVP 的无 TURN 边界一起判断。</small>
       </div>
       <div class="diagnostics-grid">
         <div class="diagnostic-item">
@@ -3424,95 +3497,104 @@ onBeforeUnmount(() => {
       </p>
     </section>
 
-    <section class="grid">
-      <article class="panel">
-        <h2>公网 P2P</h2>
-        <label class="field">
-          <span>信令地址</span>
-          <el-input v-model="state.signalUrl" placeholder="ws://127.0.0.1:8080/ws" />
-        </label>
-        <div class="row">
-          <el-button type="primary" :disabled="!canCreateRoom" @click="runWithToast(createRemoteRoom)">
-            创建房间
-          </el-button>
-          <el-button plain :disabled="!canProbeSignalServer" @click="runWithToast(runSignalProbe)">
-            {{ state.signalProbe.checking ? "检查中..." : "检查信令服务" }}
-          </el-button>
-          <el-button :disabled="!state.signalingConnected" @click="signalingClient?.sendPing()">
-            心跳
-          </el-button>
-          <el-button @click="disconnectSignaling">断开信令</el-button>
+    <section class="grid workspace-grid">
+      <article class="panel pairing-panel">
+        <div class="panel-header">
+          <h2>{{ isWebMode ? "房间配对" : "公网 P2P" }}</h2>
         </div>
-        <label class="field">
-          <span>加入房间</span>
-          <el-input v-model="state.roomCode" placeholder="输入 6 位房间号或粘贴邀请串" />
-        </label>
-        <div class="row">
-          <el-button type="success" :disabled="!canJoinRoom" @click="runWithToast(joinRemoteRoom)">
-            加入房间
+
+        <template v-if="!isWebMode">
+          <label class="field">
+            <span>信令地址</span>
+            <el-input v-model="state.signalUrl" placeholder="ws://127.0.0.1:8080/ws" />
+          </label>
+        </template>
+
+        <div class="action-row">
+          <el-button
+            v-if="!canSendFile"
+            type="primary"
+            :disabled="!canCreateRoom || (isWebMode && !secureCryptoAvailable)"
+            @click="runWithToast(createRemoteRoom)"
+          >{{ state.activeRoomCode ? "重新创建" : "创建房间" }}</el-button>
+          <el-button v-if="state.activeRoomCode || state.signalingConnected || state.channelReady" @click="leaveRoomAndDisconnect">
+            {{ state.activeRoomCode ? "离开房间" : "断开连接" }}
           </el-button>
-          <span class="meta">当前房间：{{ state.activeRoomCode || "未加入" }}</span>
+          <template v-if="!isWebMode && state.showAdvanced">
+            <el-button plain :disabled="!canProbeSignalServer" :loading="state.signalProbe.checking" @click="runWithToast(runSignalProbe)">
+              检查信令
+            </el-button>
+            <el-button :disabled="!state.signalingConnected" @click="signalingClient?.sendPing()">心跳</el-button>
+            <el-button @click="disconnectSignaling">断开信令</el-button>
+          </template>
         </div>
-        <div class="room-invite-card">
+
+        <div v-if="state.activeRoomCode" class="room-invite-card">
           <div class="transfer-header">
-            <strong>扫码配对</strong>
-            <span class="tag-badge">{{ qrPairingAvailabilityLabel }}</span>
+            <p class="invite-code">{{ state.activeRoomCode }}</p>
+            <span v-if="!canSendFile" class="meta">{{ activeRoomExpired ? "已过期" : activeRoomExpiryLabel + " 到期" }}</span>
           </div>
-          <p class="transfer-detail">摄像头扫码或识别二维码截图后，会自动导入邀请串并尝试加入房间。</p>
+          <template v-if="!canSendFile">
+            <div v-if="isWebMode && activeRoomWebShareUrl" class="qr-mode-switch">
+              <button
+                type="button"
+                class="qr-mode-button"
+                :data-active="state.webQrMode === 'web'"
+                @click="state.webQrMode = 'web'"
+              >网页扫码</button>
+              <button
+                type="button"
+                class="qr-mode-button"
+                :data-active="state.webQrMode === 'app'"
+                @click="state.webQrMode = 'app'"
+              >客户端扫码</button>
+            </div>
+            <div v-if="activeRoomQrPreview.svg" class="invite-qr-preview" v-html="activeRoomQrPreview.svg" />
+            <p v-else class="error-text">{{ activeRoomQrPreview.error || "二维码暂不可用" }}</p>
+            <div class="action-row">
+              <el-button v-if="isWebMode && activeRoomWebShareUrl" type="primary" plain @click="runWithToast(copyActiveRoomWebShareUrl)">
+                复制链接
+              </el-button>
+              <el-button plain @click="runWithToast(copyActiveRoomCode)">复制房间号</el-button>
+              <el-button plain :disabled="!activeRoomInvitePayload" @click="runWithToast(copyActiveRoomInvite)">
+                复制邀请串
+              </el-button>
+            </div>
+          </template>
+        </div>
+
+        <div v-if="!canSendFile" class="join-room-field">
+          <el-input
+            v-model="state.roomCode"
+            aria-label="房间号或邀请链接"
+            placeholder="6 位房间号或邀请链接"
+            @keyup.enter="runWithToast(joinRemoteRoom)"
+          />
+          <el-button
+            type="primary"
+            :disabled="!canJoinRoom || (isWebMode && !secureCryptoAvailable)"
+            @click="runWithToast(joinRemoteRoom)"
+          >加入房间</el-button>
+        </div>
+
+        <div v-if="qrPairingState.active || (qrPairingState.supported && !canSendFile)" class="scanner-controls">
           <div class="action-row">
-            <el-button plain :loading="qrPairingState.starting" @click="runWithToast(startQrScanner)">
-              {{ qrPairingState.active ? "重新开启摄像头" : "摄像头扫码" }}
+            <el-button v-if="qrPairingState.active" @click="stopQrScanner">关闭扫码</el-button>
+            <el-button v-else plain :loading="qrPairingState.starting" @click="runWithToast(startQrScanner)">
+              摄像头扫码
             </el-button>
             <el-button plain :loading="qrPairingState.scanningImage" @click="runWithToast(triggerQrImagePicker)">
               识别二维码图片
             </el-button>
-            <el-button v-if="qrPairingState.active" @click="stopQrScanner">关闭扫码</el-button>
           </div>
-          <p class="path-text">状态：{{ qrPairingState.status }}</p>
           <p v-if="qrPairingState.error" class="error-text">{{ qrPairingState.error }}</p>
           <div v-if="qrPairingState.active" class="qr-scanner-stage">
             <video ref="scannerVideoRef" class="qr-scanner-video" autoplay muted playsinline />
-            <div class="qr-scanner-overlay">将二维码放入取景框中央，识别后会自动发起加入</div>
+            <div class="qr-scanner-overlay">对准二维码</div>
           </div>
-          <p v-if="qrPairingState.lastPayload" class="path-text">{{ qrPairingState.lastPayload }}</p>
-          <small class="meta">若当前环境不支持扫码，仍可复制邀请串或手动输入 6 位房间号加入。</small>
         </div>
-        <div v-if="state.activeRoomCode" class="room-invite-card">
-          <div class="transfer-header">
-            <strong>公网配对信息</strong>
-            <span class="tag-badge">{{ activeRoomExpired ? "已过期" : state.activeRoomCode }}</span>
-          </div>
-          <p class="invite-code">{{ state.activeRoomCode }}</p>
-          <div class="transfer-meta">
-            <span>信令地址</span>
-            <span>{{ state.activeRoomSignalUrl || "--" }}</span>
-          </div>
-          <div class="transfer-meta">
-            <span>有效期至</span>
-            <span>{{ activeRoomExpiryLabel }}</span>
-          </div>
-          <p class="path-text">{{ activeRoomInvitePayload || "当前邀请串暂不可用" }}</p>
-          <div class="invite-qr-layout">
-            <div v-if="activeRoomQrPreview.svg" class="invite-qr-preview" v-html="activeRoomQrPreview.svg" />
-            <div v-else class="invite-qr-placeholder">
-              <strong>二维码暂不可用</strong>
-              <p>{{ activeRoomQrPreview.error || "当前邀请串还没有生成成功。" }}</p>
-            </div>
-            <div class="invite-qr-copy">
-              <strong>二维码配对</strong>
-              <p class="transfer-detail">另一台桌面端或 Android 客户端可直接扫码自动导入 `p2p://join?...` 邀请串。</p>
-              <small class="meta">二维码展示的是完整邀请串，不只是 6 位房间号。</small>
-            </div>
-          </div>
-          <div class="action-row">
-            <el-button plain @click="runWithToast(copyActiveRoomCode)">复制房间号</el-button>
-            <el-button plain :disabled="!activeRoomInvitePayload" @click="runWithToast(copyActiveRoomInvite)">
-              复制邀请串
-            </el-button>
-          </div>
-          <small class="meta">邀请串就是后续二维码扫码时要编码的内容，另一台客户端可直接粘贴加入。</small>
-        </div>
-        <div class="room-invite-card">
+
+        <div v-if="!isWebMode && state.showAdvanced" class="room-invite-card">
           <div class="transfer-header">
             <strong>信令服务检查</strong>
             <span class="tag-badge">{{ state.signalProbe.reachable ? "可达" : state.signalProbe.checkedAt ? "异常" : "未检查" }}</span>
@@ -3554,12 +3636,14 @@ onBeforeUnmount(() => {
               复制检查结果
             </el-button>
           </div>
-          <small class="meta">会检查 `/health`、`/version` 和 `/ice-config`，用于确认当前信令服务是否真的可用。</small>
         </div>
       </article>
 
-      <article class="panel">
-        <h2>局域网直连</h2>
+      <article v-if="!isWebMode" class="panel">
+        <div class="panel-header">
+          <h2>局域网直连</h2>
+          <span v-if="state.showAdvanced" class="meta">最近刷新 {{ formatTimestamp(state.lanLastRefreshedAt) }}</span>
+        </div>
         <label class="field">
           <span>设备名称</span>
           <el-input v-model="state.deviceName" />
@@ -3573,19 +3657,13 @@ onBeforeUnmount(() => {
           </el-button>
           <el-button @click="runWithToast(refreshLanPeers)">刷新</el-button>
         </div>
-        <div class="receiver-card">
+        <div v-if="state.lanReceiverActive" class="receiver-card">
           <span>配对码</span>
           <strong>{{ state.pairingCode }}</strong>
           <small v-if="state.signalPort">端口 {{ state.signalPort }}</small>
           <small v-if="state.lanReceiverActive">
             {{ lanReceiverExpired ? "配对口令正在刷新" : `有效期至 ${lanReceiverExpiryLabel}` }}
           </small>
-        </div>
-        <div class="lan-summary-card">
-          <strong>{{ lanDiscoverySummary.title }}</strong>
-          <p>{{ lanDiscoverySummary.detail }}</p>
-          <small>{{ lanDiscoverySummary.hint }}</small>
-          <span class="meta">最近刷新：{{ formatTimestamp(state.lanLastRefreshedAt) }}</span>
         </div>
         <div class="peer-list">
           <button
@@ -3602,16 +3680,17 @@ onBeforeUnmount(() => {
               {{ isLanPeerExpired(peer) ? "配对信息已过期" : `有效期至 ${formatTimestamp(peer.expiresAt)}` }}
             </small>
           </button>
-          <p v-if="state.nearbyPeers.length === 0" class="empty">{{ lanDiscoverySummary.detail }}</p>
+          <p v-if="state.lanReceiverActive && !state.nearbyPeers.length" class="empty">未发现附近设备</p>
         </div>
       </article>
-    </section>
 
-    <section class="grid transfer-grid">
-      <article class="panel">
+      <article class="panel transfer-panel">
         <div class="panel-header">
           <h2>文件传输</h2>
-          <span class="meta">顺序发送队列</span>
+          <label v-if="isWebMode" class="auto-download-toggle">
+            <input v-model="state.autoDownloadReceived" type="checkbox" />
+            <span>自动下载</span>
+          </label>
         </div>
         <div class="row">
           <el-button type="primary" :disabled="!canSendFile" @click="openFilePicker">
@@ -3620,23 +3699,32 @@ onBeforeUnmount(() => {
           <el-button :disabled="!canSendFile" @click="openFolderPicker">
             选择文件夹
           </el-button>
-          <span class="meta">{{ transferReadyHint }}</span>
+          <el-button
+            v-if="isWebMode && canSendFile"
+            plain
+            @click="state.showWebRemoteShare = !state.showWebRemoteShare"
+          >
+            {{ state.showWebRemoteShare ? "收起对端共享目录" : "浏览对端共享目录" }}
+          </el-button>
         </div>
         <div
           class="dropzone"
+          :class="{ 'is-clickable': canSendFile }"
           :data-active="state.dropzoneActive"
           :data-disabled="!canSendFile"
+          @click="canSendFile && openFilePicker()"
           @dragenter="onDropzoneDragEnter"
           @dragover="onDropzoneDragOver"
           @dragleave="onDropzoneDragLeave"
           @drop="onDropzoneDrop"
         >
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
+          </svg>
           <strong>{{ dropzoneTitle }}</strong>
-          <p>{{ dropzoneHint }}</p>
-          <small v-if="queuedFileCount > 0" class="meta">当前还有 {{ queuedFileCount }} 个文件等待发送</small>
         </div>
 
-        <div v-if="state.fileQueue.length > 0" class="queue-card">
+        <div v-if="state.fileQueue.length > 1 || (state.fileQueue.length && !state.outgoingTransfer)" class="queue-card">
           <div class="transfer-header">
             <strong>批量队列</strong>
             <span class="tag-badge">{{ state.fileQueue.length }}</span>
@@ -3647,11 +3735,11 @@ onBeforeUnmount(() => {
             </el-button>
           </div>
           <div class="queue-summary">
-            <span>排队中 {{ fileQueueSummary.queued }}</span>
-            <span>发送中 {{ fileQueueSummary.sending }}</span>
-            <span>已完成 {{ fileQueueSummary.completed }}</span>
-            <span>失败 {{ fileQueueSummary.failed }}</span>
-            <span>已跳过 {{ fileQueueSummary.skipped }}</span>
+            <span v-if="fileQueueSummary.queued">排队中 {{ fileQueueSummary.queued }}</span>
+            <span v-if="fileQueueSummary.sending">发送中 {{ fileQueueSummary.sending }}</span>
+            <span v-if="fileQueueSummary.completed">已完成 {{ fileQueueSummary.completed }}</span>
+            <span v-if="fileQueueSummary.failed">失败 {{ fileQueueSummary.failed }}</span>
+            <span v-if="fileQueueSummary.skipped">已跳过 {{ fileQueueSummary.skipped }}</span>
           </div>
           <ul class="queue-list">
             <li v-for="entry in state.fileQueue" :key="entry.id">
@@ -3670,24 +3758,23 @@ onBeforeUnmount(() => {
 
         <div v-if="state.outgoingTransfer" class="transfer-card">
           <div class="transfer-header">
-            <strong>发送中 {{ state.outgoingTransfer.name }}</strong>
+            <strong>发送 · {{ state.outgoingTransfer.name }}</strong>
             <span class="tag-badge">{{ localizeTransferStatus(state.outgoingTransfer.status) }}</span>
           </div>
           <p v-if="hasExtraRelativePath(state.outgoingTransfer)" class="path-text">
             {{ state.outgoingTransfer.relativePath }}
           </p>
-          <p v-if="state.outgoingTransfer.statusDetail" class="transfer-detail">{{ state.outgoingTransfer.statusDetail }}</p>
+          <p v-if="state.showAdvanced && state.outgoingTransfer.statusDetail" class="transfer-detail">{{ state.outgoingTransfer.statusDetail }}</p>
           <div class="transfer-meta">
             <span>{{ formatBytes(state.outgoingTransfer.sentBytes) }} / {{ formatBytes(state.outgoingTransfer.size) }}</span>
-            <span>{{ outgoingProgress }}%</span>
           </div>
-          <div class="transfer-meta">
+          <div v-if="state.showAdvanced" class="transfer-meta">
             <span>分片 {{ state.outgoingTransfer.currentChunk || 0 }} / {{ state.outgoingTransfer.totalChunks || 0 }}</span>
             <span v-if="state.outgoingTransfer.resumedBytes > 0">
               已续传 {{ formatBytes(state.outgoingTransfer.resumedBytes) }}
             </span>
           </div>
-          <div class="transfer-meta">
+          <div v-if="state.outgoingTransfer.status === 'sending'" class="transfer-meta">
             <span>{{ formatSpeed(state.outgoingTransfer.speedBps) }}</span>
             <span>预计剩余 {{ formatDuration(state.outgoingTransfer.remainingSeconds) }}</span>
           </div>
@@ -3703,57 +3790,42 @@ onBeforeUnmount(() => {
 
         <div v-if="state.incomingTransfer" class="transfer-card">
           <div class="transfer-header">
-            <strong>接收中 {{ state.incomingTransfer.name }}</strong>
+            <strong>接收 · {{ state.incomingTransfer.name }}</strong>
             <span class="tag-badge">{{ localizeTransferStatus(state.incomingTransfer.status) }}</span>
           </div>
           <p v-if="hasExtraRelativePath(state.incomingTransfer)" class="path-text">
             {{ state.incomingTransfer.relativePath }}
           </p>
-          <p v-if="state.incomingTransfer.statusDetail" class="transfer-detail">{{ state.incomingTransfer.statusDetail }}</p>
+          <p v-if="state.showAdvanced && state.incomingTransfer.statusDetail" class="transfer-detail">{{ state.incomingTransfer.statusDetail }}</p>
           <div class="transfer-meta">
             <span>{{ formatBytes(state.incomingTransfer.receivedBytes) }} / {{ formatBytes(state.incomingTransfer.size) }}</span>
-            <span>{{ incomingProgress }}%</span>
           </div>
-          <div class="transfer-meta">
+          <div v-if="state.showAdvanced" class="transfer-meta">
             <span>分片 {{ state.incomingTransfer.currentChunk || 0 }} / {{ state.incomingTransfer.totalChunks || 0 }}</span>
             <span v-if="state.incomingTransfer.resumedBytes > 0">
               已续传 {{ formatBytes(state.incomingTransfer.resumedBytes) }}
             </span>
           </div>
-          <div class="transfer-meta">
+          <div v-if="state.incomingTransfer.status === 'receiving'" class="transfer-meta">
             <span>{{ formatSpeed(state.incomingTransfer.speedBps) }}</span>
             <span>预计剩余 {{ formatDuration(state.incomingTransfer.remainingSeconds) }}</span>
           </div>
           <el-progress :percentage="incomingProgress" :status="state.incomingTransfer.status === 'failed' ? 'exception' : ''" />
           <div v-if="state.incomingTransfer.downloadUrl" class="action-row">
             <el-button type="primary" plain @click="runWithToast(() => saveTransferToDevice(state.incomingTransfer))">
-              保存到本机
+              {{ isWebMode ? "下载文件" : "保存到本机" }}
             </el-button>
           </div>
-          <a
-            v-if="state.incomingTransfer.downloadUrl"
-            class="download-link"
-            :href="state.incomingTransfer.downloadUrl"
-            :download="state.incomingTransfer.name"
-          >
-            下载已校验文件
-          </a>
           <p v-if="state.incomingTransfer.error" class="error-text">{{ state.incomingTransfer.error }}</p>
         </div>
       </article>
 
-      <article class="panel">
+      <article v-if="!isWebMode || (canSendFile && state.showWebRemoteShare)" class="panel remote-nas-panel">
         <div class="panel-header">
-          <h2>轻量 NAS</h2>
-          <span class="meta">共享目录浏览 + 主动拉取</span>
+          <h2>{{ isWebMode ? "对端共享目录" : "轻量 NAS" }}</h2>
         </div>
 
-        <div class="transfer-card">
-          <div class="transfer-header">
-            <strong>{{ sharedDirectorySummary.title }}</strong>
-            <span class="tag-badge">{{ state.sharedDirectoryName || "桌面端共享源" }}</span>
-          </div>
-          <p class="transfer-detail">{{ sharedDirectorySummary.detail }}</p>
+        <div v-if="!isWebMode" class="transfer-card">
           <div class="action-row">
             <el-button type="primary" plain :disabled="!canChooseSharedDirectory" @click="runWithToast(chooseSharedDirectory)">
               选择共享目录
@@ -3762,8 +3834,7 @@ onBeforeUnmount(() => {
               清空共享目录
             </el-button>
           </div>
-          <p class="path-text">{{ state.sharedDirectoryRootPath || "当前还没有选择共享目录" }}</p>
-          <small class="meta">{{ sharedDirectorySummary.hint }}</small>
+          <p v-if="state.sharedDirectoryRootPath" class="path-text">正在共享 {{ state.sharedDirectoryRootPath }}</p>
         </div>
 
         <div class="transfer-card">
@@ -3778,9 +3849,8 @@ onBeforeUnmount(() => {
             <el-button plain :disabled="!state.remoteDirectoryPath || state.remoteDirectoryLoading" @click="runWithToast(openRemoteDirectoryParent)">
               返回上级
             </el-button>
-            <span class="meta">当前目录：{{ remoteDirectoryPathLabel }}</span>
           </div>
-          <div class="breadcrumb-row">
+          <div v-if="state.remoteDirectoryPath" class="breadcrumb-row">
             <button
               v-for="crumb in remoteDirectoryBreadcrumbs"
               :key="crumb.path || 'root'"
@@ -3793,15 +3863,11 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <p v-if="state.remoteDirectoryError" class="error-text">{{ state.remoteDirectoryError }}</p>
-          <p v-else class="path-text">
-            远端共享：{{ state.remoteDirectoryShareName || "--" }} · 最后刷新 {{ remoteDirectoryUpdatedLabel }}
-          </p>
           <p v-if="state.remotePullStatus" class="transfer-detail">{{ state.remotePullStatus }}</p>
           <ul class="remote-share-list">
             <li v-for="entry in state.remoteDirectoryEntries" :key="entry.relativePath">
               <div class="remote-share-main">
                 <strong>{{ entry.name }}</strong>
-                <small class="path-text">{{ entry.relativePath }}</small>
                 <small>{{ formatSharedEntryMeta(entry) }}</small>
               </div>
               <div class="remote-share-actions">
@@ -3826,28 +3892,23 @@ onBeforeUnmount(() => {
                 </el-button>
               </div>
             </li>
-            <li v-if="state.remoteDirectoryEntries.length === 0" class="empty-history">
-              {{
-                state.remoteDirectoryError
-                  ? "远端共享目录当前不可用。"
-                  : "还没有拿到远端目录列表。连接完成后点击“浏览远端共享”即可请求。"
-              }}
+            <li v-if="state.remoteDirectoryLastUpdatedAt && !state.remoteDirectoryError && !state.remoteDirectoryEntries.length" class="empty-history">
+              空目录
             </li>
           </ul>
         </div>
       </article>
 
-      <article class="panel">
+      <article v-if="state.transferHistory.length" class="panel history-panel">
         <div class="panel-header">
           <h2>传输记录</h2>
           <span class="meta">{{ state.transferHistory.length }} 条记录</span>
         </div>
         <div class="action-row">
           <el-button plain :disabled="!canExportReceivedHistory" @click="runWithToast(exportReceivedHistoryToDirectory)">
-            批量导出已接收
+            {{ isWebMode ? "批量下载已接收" : "批量导出已接收" }}
           </el-button>
           <el-button plain :disabled="!canClearTransferHistory" @click="clearTransferHistory">清空记录</el-button>
-          <span class="meta">按接收时的相对路径还原目录结构；小到中等文件会保留可恢复缓存，超大文件只保留记录与已保存路径。</span>
         </div>
         <ul class="history-list">
           <li v-for="entry in state.transferHistory" :key="entry.id">
@@ -3862,23 +3923,84 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="entry.savedPath" class="path-text">已保存到：{{ entry.savedPath }}</p>
             <p v-else-if="entry.direction === 'received' && !entry.cachedLocally" class="path-text">
-              当前只保留历史记录，未保留可跨重启恢复的文件缓存。
+              未缓存
             </p>
             <div v-if="hasReadableTransferPayload(entry)" class="action-row">
               <el-button type="primary" plain @click="runWithToast(() => saveTransferToDevice(entry))">
-                保存到本机
+                {{ isWebMode ? "下载文件" : "保存到本机" }}
               </el-button>
             </div>
-            <a v-if="entry.downloadUrl" class="download-link" :href="entry.downloadUrl" :download="entry.name">
-              再次下载
-            </a>
           </li>
-          <li v-if="state.transferHistory.length === 0" class="empty-history">暂时还没有已完成的传输记录。</li>
         </ul>
       </article>
     </section>
 
-    <section class="panel log-panel">
+    <section v-if="isWebMode && state.showAdvanced" class="panel web-signaling-panel">
+      <div class="panel-header">
+        <h2>信令与连接设置</h2>
+      </div>
+      <label class="field">
+        <span>信令地址</span>
+        <el-input v-model="state.signalUrl" placeholder="wss://your-domain/ws" />
+      </label>
+      <div class="row">
+        <el-button plain :disabled="!state.defaultSignalUrl" @click="resetSignalUrlToDefault">
+          恢复默认地址
+        </el-button>
+        <el-button plain :disabled="!canProbeSignalServer" @click="runWithToast(runSignalProbe)">
+          {{ state.signalProbe.checking ? "检查中..." : "检查信令服务" }}
+        </el-button>
+        <el-button :disabled="!state.signalingConnected" @click="signalingClient?.sendPing()">
+          心跳
+        </el-button>
+        <el-button @click="disconnectSignaling">断开信令</el-button>
+      </div>
+      <div class="room-invite-card">
+        <div class="transfer-header">
+          <strong>信令服务检查</strong>
+          <span class="tag-badge">{{ state.signalProbe.reachable ? "可达" : state.signalProbe.checkedAt ? "异常" : "未检查" }}</span>
+        </div>
+        <div class="transfer-meta">
+          <span>最后检查</span>
+          <span>{{ signalProbeCheckedLabel }}</span>
+        </div>
+        <p class="path-text">目标地址：{{ state.signalProbe.checkedSignalUrl || normalizeSignalUrl(state.signalUrl) || "--" }}</p>
+        <div class="transfer-meta">
+          <span>/health</span>
+          <span>
+            {{
+              state.signalProbe.health.ok
+                ? `${state.signalProbe.health.statusText || "ok"} (${state.signalProbe.health.status})`
+                : state.signalProbe.health.error || "--"
+            }}
+          </span>
+        </div>
+        <div class="transfer-meta">
+          <span>/version</span>
+          <span>
+            {{
+              state.signalProbe.version.ok
+                ? state.signalProbe.version.version || "unknown"
+                : state.signalProbe.version.error || "--"
+            }}
+          </span>
+        </div>
+        <p class="path-text">
+          {{
+            state.signalProbe.iceConfig.ok
+              ? `ICE：${state.signalProbe.iceConfig.stunUrls.join(", ") || "未返回 ICE 地址"}`
+              : `ICE 配置：${state.signalProbe.iceConfig.error || "--"}`
+          }}
+        </p>
+        <div class="action-row">
+          <el-button plain :disabled="!canCopySignalProbeSummary" @click="runWithToast(copySignalProbeSummary)">
+            复制检查结果
+          </el-button>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="state.showAdvanced" class="panel log-panel">
       <div class="panel-header">
         <h2>会话日志</h2>
         <span class="meta">本机 Peer ID {{ state.peerId }}</span>

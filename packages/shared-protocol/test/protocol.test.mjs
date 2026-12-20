@@ -68,6 +68,17 @@ test("room invite payloads round-trip between room creators and joiners", () => 
     roomId: "654321",
     signalUrl: ""
   });
+  assert.deepEqual(parseRoomInvitePayload("https://transfer.example.com/?room=654321"), {
+    roomId: "654321",
+    signalUrl: "wss://transfer.example.com/ws"
+  });
+  assert.deepEqual(
+    parseRoomInvitePayload("http://192.168.1.20:8080/?room=654321&signal=wss%3A%2F%2Fcustom.example.com%2Fws"),
+    {
+      roomId: "654321",
+      signalUrl: "wss://custom.example.com/ws"
+    }
+  );
 });
 
 test("discovery announcements round-trip through JSON", () => {

@@ -7,6 +7,34 @@ import {
 
 export { TRANSFER_CONTROL_KINDS };
 
+export function createPeerMessageHandler({ isActive, onMessage, onError }) {
+  let pending = Promise.resolve();
+
+  async function dispatch(payload) {
+    if (!isActive()) return;
+    try {
+      await onMessage(payload, isActive);
+    } catch (error) {
+      if (isActive()) onError(error);
+    }
+  }
+
+  return (payload) => {
+    // A pull can start an outbound transfer that awaits the peer's resume request.
+    // Neither side of that negotiation may block the inbound file stream.
+    if (
+      payload?.kind === TRANSFER_CONTROL_KINDS.FILE_PULL_REQUEST ||
+      payload?.kind === TRANSFER_CONTROL_KINDS.FILE_RESUME_REQUEST
+    ) {
+      return dispatch(payload);
+    }
+
+    // RTCDataChannel orders events, but doesn't wait for async decryption or verification.
+    pending = pending.then(() => dispatch(payload));
+    return pending;
+  };
+}
+
 export async function createOutgoingTransfer(file, options = {}) {
   const buffer =
     options.buffer instanceof ArrayBuffer

@@ -299,7 +299,7 @@ class RoomController(
 
   fun joinRoom(rawInput: String, currentSignalUrl: String, deviceName: String) {
     runSerial {
-      val resolved = PairingInviteResolver.resolve(rawInput = rawInput, currentSignalUrl = currentSignalUrl)
+      val resolved = PairingInviteResolver.resolve(rawValue = rawInput, currentSignalUrl = currentSignalUrl)
       require(ProtocolFormats.isValidRoomCode(resolved.roomId)) { "请输入有效的 6 位房间号或邀请串" }
       require(resolved.signalUrl.isNotBlank()) { "invite payload signal url is missing" }
 

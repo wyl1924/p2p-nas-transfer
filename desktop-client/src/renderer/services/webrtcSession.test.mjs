@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { summarizeCandidateTypesFromSdp, summarizeConnectionDiagnostics } from "./webrtcSession.js";
+import { WebRTCSession, summarizeCandidateTypesFromSdp, summarizeConnectionDiagnostics } from "./webrtcSession.js";
 
 test("summarizeConnectionDiagnostics identifies a LAN host-to-host candidate pair", () => {
   const diagnostics = summarizeConnectionDiagnostics([
@@ -119,4 +119,18 @@ a=candidate:3 1 udp 1518280447 198.51.100.20 56000 typ srflx raddr 10.0.0.2 rpor
 `);
 
   assert.deepEqual(candidateTypes, ["host", "srflx"]);
+});
+
+test("waitForIceGatheringComplete stops waiting when gathering timeout elapses", async () => {
+  const session = new WebRTCSession({ iceGatheringTimeoutMs: 25 });
+  const fakePeerConnection = new EventTarget();
+  fakePeerConnection.iceGatheringState = "gathering";
+  session.peerConnection = fakePeerConnection;
+
+  const startedAt = Date.now();
+  await session.waitForIceGatheringComplete();
+  const elapsedMs = Date.now() - startedAt;
+
+  assert.ok(elapsedMs >= 15);
+  assert.ok(elapsedMs < 500);
 });

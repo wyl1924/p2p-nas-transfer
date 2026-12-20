@@ -242,7 +242,8 @@ class TransferRuntimeStore(
     val name = payload.optString("name").trim()
     val relativePath = payload.optString("relativePath").ifBlank { name }
     val partialPath = payload.optString("partialPath").trim()
-    val partialFile = if (partialPath.isNotEmpty()) File(partialPath) else null
+    if (partialPath.isEmpty()) return null
+    val partialFile = File(partialPath)
 
     val normalizedManifestPath = manifest.relativePath.ifBlank { manifest.name }
     val matches = id == manifest.transferId &&
@@ -252,7 +253,7 @@ class TransferRuntimeStore(
       payload.optString("sha256") == manifest.sha256 &&
       payload.optInt("chunkSize") == manifest.chunkSize &&
       payload.optInt("totalChunks") == manifest.totalChunks &&
-      partialFile?.exists() == true
+      partialFile.exists()
 
     if (!matches) {
       return null

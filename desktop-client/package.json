@@ -1,6 +1,7 @@
 {
   "name": "desktop-client",
-  "productName": "轻传 NAS",
+  "version": "0.1.0",
+  "productName": "墨盒轻传",
   "private": true,
   "type": "module",
   "main": "electron/main.mjs",

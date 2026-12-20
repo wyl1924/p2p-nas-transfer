@@ -49,4 +49,5 @@ dependencies {
   implementation("org.webrtc:google-webrtc:1.0.32006")
 
   testImplementation("junit:junit:4.13.2")
+  testImplementation("org.json:json:20240303")
 }

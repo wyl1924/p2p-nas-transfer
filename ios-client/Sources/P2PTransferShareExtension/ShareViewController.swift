@@ -57,7 +57,7 @@ final class ShareViewController: UIViewController {
 
         let payloads = await loadPayloads()
         guard !payloads.isEmpty else {
-            updateStatus("没有找到可导入的文件。请从“文件”或“照片”里重新选择要分享到 轻传 NAS 的内容。", actionTitle: "关闭", enabled: true)
+            updateStatus("没有找到可导入的文件。请从“文件”或“照片”里重新选择要分享到 墨盒轻传 的内容。", actionTitle: "关闭", enabled: true)
             return
         }
 
@@ -67,7 +67,7 @@ final class ShareViewController: UIViewController {
             return
         }
 
-        updateStatus("已导入 \(saved.count) 项文件。返回 轻传 NAS App 后，这些文件会出现在“系统分享导入”区域，可继续加入发送队列。", actionTitle: "完成", enabled: true)
+        updateStatus("已导入 \(saved.count) 项文件。返回 墨盒轻传 App 后，这些文件会出现在“系统分享导入”区域，可继续加入发送队列。", actionTitle: "完成", enabled: true)
     }
 
     private func loadPayloads() async -> [SharedImportPayload] {

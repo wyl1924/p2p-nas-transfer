@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -145,9 +146,6 @@ class MainActivity : AppCompatActivity() {
     signalUrlInput.setText(getString(R.string.default_signal_url))
     invitePreviewText.text = getString(R.string.invite_preview_placeholder)
     signalProbeSummaryText.text = getString(R.string.signal_probe_summary_placeholder)
-    signalProbeDetailsText.text = getString(R.string.signal_probe_details_placeholder)
-    roomRuntimeSummaryText.text = getString(R.string.room_runtime_summary_placeholder)
-    roomRuntimeDetailsText.text = getString(R.string.room_runtime_details_placeholder)
     lanReceiverStateText.text = getString(R.string.lan_receiver_placeholder)
     nearbyPeersSummaryText.text = getString(R.string.lan_peers_placeholder)
     outgoingTransferText.text = getString(R.string.transfer_outgoing_placeholder)
@@ -156,7 +154,6 @@ class MainActivity : AppCompatActivity() {
     latestReceivedText.text = getString(R.string.latest_received_placeholder)
     roomLogText.text = getString(R.string.room_log_placeholder)
     reloadSharedImports()
-    updateStatus(getString(R.string.android_qr_ready_hint))
     refreshPairingSummary()
     roomController.restorePersistedRuntimeState()
     applyRoomSnapshot(roomController.currentSnapshot())
@@ -343,7 +340,7 @@ class MainActivity : AppCompatActivity() {
     val signalUrl = signalUrlInput.text?.toString().orEmpty()
     checkSignalButton.isEnabled = false
     signalProbeSummaryText.text = getString(R.string.signal_probe_checking)
-    signalProbeDetailsText.text = getString(R.string.signal_probe_details_loading)
+    signalProbeDetailsText.isVisible = false
     updateStatus(getString(R.string.signal_probe_checking))
 
     backgroundExecutor.execute {
@@ -430,6 +427,7 @@ class MainActivity : AppCompatActivity() {
 
   private fun updateStatus(message: String) {
     pairingStatusText.text = message
+    pairingStatusText.isVisible = message.isNotBlank()
   }
 
   private fun refreshPairingSummary() {
@@ -442,12 +440,7 @@ class MainActivity : AppCompatActivity() {
       )
     )
 
-    val actionsText = if (advice.nextActions.isEmpty()) {
-      ""
-    } else {
-      "\n\n" + advice.nextActions.joinToString(separator = "\n") { "• $it" }
-    }
-    pairingSummaryText.text = "${advice.title}\n${advice.summary}$actionsText"
+    pairingSummaryText.text = advice.title
   }
 
   private fun applyRoomSnapshot(snapshot: RoomConnectionSnapshot) {
@@ -516,6 +509,7 @@ class MainActivity : AppCompatActivity() {
   private fun applySignalProbeSnapshot(snapshot: SignalProbeSnapshot) {
     signalProbeSummaryText.text = buildSignalProbeSummary(snapshot)
     signalProbeDetailsText.text = buildSignalProbeDetails(snapshot)
+    signalProbeDetailsText.isVisible = snapshot.checkedAt > 0
   }
 
   private fun buildSignalProbeSummary(snapshot: SignalProbeSnapshot): String {
@@ -534,10 +528,6 @@ class MainActivity : AppCompatActivity() {
   }
 
   private fun buildSignalProbeDetails(snapshot: SignalProbeSnapshot): String {
-    if (snapshot.checkedAt <= 0) {
-      return getString(R.string.signal_probe_details_placeholder)
-    }
-
     val healthText = if (snapshot.health.ok) {
       "${snapshot.health.statusText} (${snapshot.health.status})"
     } else {

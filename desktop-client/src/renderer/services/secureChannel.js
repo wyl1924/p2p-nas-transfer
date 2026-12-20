@@ -97,10 +97,7 @@ export { SECURE_CHANNEL_ALGORITHM };
 export class SecureChannel extends EventTarget {
   constructor() {
     super();
-    this.localKeyPair = null;
-    this.localPublicKey = null;
-    this.remotePublicKey = null;
-    this.aesKey = null;
+    this.reset();
   }
 
   isReady() {
@@ -108,6 +105,7 @@ export class SecureChannel extends EventTarget {
   }
 
   reset() {
+    this.pendingKeyPair = null;
     this.localKeyPair = null;
     this.localPublicKey = null;
     this.remotePublicKey = null;
@@ -242,17 +240,26 @@ export class SecureChannel extends EventTarget {
       return;
     }
 
-    this.localKeyPair = await getSubtleCrypto().generateKey(
-      {
-        name: "ECDH",
-        namedCurve: "P-256"
-      },
-      true,
-      ["deriveBits"]
-    );
-    this.localPublicKey = new Uint8Array(
-      await getSubtleCrypto().exportKey("raw", this.localKeyPair.publicKey)
-    );
+    // Both hello handlers can run while Web Crypto is still generating our first key pair.
+    if (!this.pendingKeyPair) {
+      this.pendingKeyPair = getSubtleCrypto()
+        .generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])
+        .then(async (pair) => ({
+          pair,
+          publicKey: new Uint8Array(await getSubtleCrypto().exportKey("raw", pair.publicKey))
+        }));
+    }
+
+    const pending = this.pendingKeyPair;
+    try {
+      const { pair, publicKey } = await pending;
+      if (pending !== this.pendingKeyPair) throw new Error("会话已重置");
+      this.localKeyPair = pair;
+      this.localPublicKey = publicKey;
+    } catch (error) {
+      if (pending === this.pendingKeyPair) this.pendingKeyPair = null;
+      throw error;
+    }
   }
 
   async deriveKeyIfNeeded() {

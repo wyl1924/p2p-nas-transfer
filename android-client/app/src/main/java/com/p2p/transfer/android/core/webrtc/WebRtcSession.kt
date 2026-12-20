@@ -221,7 +221,7 @@ class WebRtcSession(
 
   private fun sendBuffer(buffer: DataChannel.Buffer) {
     val channel = controlChannel
-    require(channel?.state() == DataChannel.State.OPEN) { "data channel is not open" }
+    require(channel != null && channel.state() == DataChannel.State.OPEN) { "data channel is not open" }
     channel.send(buffer)
   }
 

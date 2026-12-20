@@ -13,9 +13,9 @@ struct ContentView: View {
     @State private var signalURL = "ws://127.0.0.1:8080/ws"
     @State private var roomCode = ""
     @State private var invitePayload = ""
-    @State private var pairingStatus = "二维码配对、房间协商和单文件收发主链路已接入。"
-    @State private var signalProbeSummary = "还没有执行信令自检。"
-    @State private var signalProbeDetails = "这里会展示 /health、/version 和 /ice-config 的检查结果。"
+    @State private var pairingStatus = "等待配对"
+    @State private var signalProbeSummary = "信令未检查"
+    @State private var signalProbeDetails = ""
     @State private var exportedDocument = ExportedFileDocument(data: Data(), fileName: "received-file.bin")
     @State private var showFileImporter = false
     @State private var showFileExporter = false
@@ -34,7 +34,7 @@ struct ContentView: View {
                     TextField("输入 6 位房间号", text: $roomCode)
                         .keyboardType(.numberPad)
 
-                    TextField("粘贴 p2p://join?... 邀请串", text: $invitePayload, axis: .vertical)
+                    TextField("粘贴邀请串或扫码", text: $invitePayload, axis: .vertical)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
 
@@ -66,7 +66,9 @@ struct ContentView: View {
 
                     Text(pairingStatus).font(.footnote)
                     Text(signalProbeSummary).font(.footnote)
-                    Text(signalProbeDetails).font(.caption).foregroundStyle(.secondary)
+                    if !signalProbeDetails.isEmpty {
+                        Text(signalProbeDetails).font(.caption).foregroundStyle(.secondary)
+                    }
 
                     if let qrImage = makeInviteQRCode() {
                         Image(uiImage: qrImage)
@@ -129,11 +131,7 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    if pendingSharedImports.isEmpty {
-                        Text("当前没有来自系统“分享到 轻传 NAS”的待发送文件。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
+                    if !pendingSharedImports.isEmpty {
                         Button("全部加入发送队列") {
                             importSharedItems(pendingSharedImports)
                         }
@@ -176,7 +174,7 @@ struct ContentView: View {
                         .font(.footnote)
 
                     if roomController.snapshot.remoteDirectoryEntries.isEmpty {
-                        Text("当前目录没有条目，或远端还没有开放共享目录。")
+                        Text("目录为空或未共享")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
@@ -208,12 +206,12 @@ struct ContentView: View {
                             .disabled(!roomController.hasLatestReceivedFile())
                     }
 
-                    Text(transferSummary(roomController.snapshot.outgoingTransfer, placeholder: "这里会展示当前发送任务的文件、分片、速度和剩余时间。"))
+                    Text(transferSummary(roomController.snapshot.outgoingTransfer, placeholder: "暂无发送任务"))
                         .font(.footnote)
                     Text(outgoingQueueSummary)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text(transferSummary(roomController.snapshot.incomingTransfer, placeholder: "这里会展示当前接收任务的文件、分片、速度和剩余时间。"))
+                    Text(transferSummary(roomController.snapshot.incomingTransfer, placeholder: "暂无接收任务"))
                         .font(.footnote)
                     Text(latestReceivedSummary).font(.footnote)
                 }
@@ -224,7 +222,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationTitle("轻传 NAS")
+            .navigationTitle("墨盒轻传")
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
@@ -298,7 +296,7 @@ struct ContentView: View {
 
     private var latestReceivedSummary: String {
         guard let latest = roomController.snapshot.latestReceivedFile else {
-            return "最近还没有完成接收的文件。"
+            return "暂无接收记录"
         }
         return """
         最近接收：\(latest.relativePath)
@@ -310,7 +308,7 @@ struct ContentView: View {
 
     private var outgoingQueueSummary: String {
         if roomController.snapshot.outgoingQueue.isEmpty {
-            return "当前没有排队中的发送文件。"
+            return "发送队列为空"
         }
         let items = roomController.snapshot.outgoingQueue
             .map { item in
@@ -325,7 +323,7 @@ struct ContentView: View {
 
     private var remoteShareSummary: String {
         if !canSendFiles {
-            return "连接完成后可以请求远端共享目录列表。第一阶段主要面向“手机浏览电脑共享目录并主动拉取文件”。"
+            return "连接后可浏览共享目录。"
         }
 
         let shareName = roomController.snapshot.remoteDirectoryShareName.isEmpty ? "--" : roomController.snapshot.remoteDirectoryShareName
@@ -342,7 +340,7 @@ struct ContentView: View {
         } else if !roomController.snapshot.remoteDirectoryEntries.isEmpty {
             stateText = "已拿到 \(roomController.snapshot.remoteDirectoryEntries.count) 个条目"
         } else {
-            stateText = "当前还没有请求远端目录列表。"
+            stateText = "暂无目录"
         }
         let lastUpdated: String
         if roomController.snapshot.remoteDirectoryLastUpdatedAt > 0 {
@@ -361,7 +359,7 @@ struct ContentView: View {
 
     private var lanReceiverSummary: String {
         guard roomController.snapshot.lanReceiverState.active else {
-            return "当前还没有开启局域网接收。开启后会广播本机配对码和本地握手端口。"
+            return "局域网接收未开启"
         }
         let expiresAt: String
         if roomController.snapshot.lanReceiverState.expiresAt > 0 {
@@ -379,19 +377,16 @@ struct ContentView: View {
 
     private var lanPeersSummary: String {
         if roomController.snapshot.nearbyPeers.isEmpty {
-            return "当前还没有发现附近设备。请确认两台设备在同一 WiFi，且对端已开启局域网接收。"
+            return "未发现设备。请在同一 WiFi 下开启接收。"
         }
-        return """
-        附近设备：\(roomController.snapshot.nearbyPeers.count) 台
-        优先路径：同 WiFi 直连不走服务端信令
-        """
+        return "附近设备 \(roomController.snapshot.nearbyPeers.count) 台"
     }
 
     private func checkSignal() async {
         do {
             let probe = try await SignalProbeService.probe(signalURL: signalURL)
             roomController.updateSignalProbe(probe)
-            signalProbeSummary = probe.reachable ? "信令服务检查已完成，当前至少有一个关键端点可达。" : "信令服务检查失败，请检查地址、端口或网络。"
+            signalProbeSummary = probe.reachable ? "信令服务可达" : "信令检查失败，请检查地址或网络。"
             signalProbeDetails = """
             /health：\(probe.endpoints.health)
             \(probe.health.ok ? probe.health.statusText : probe.health.error)
@@ -405,7 +400,7 @@ struct ContentView: View {
             refreshPairingStatus()
         } catch {
             signalProbeSummary = error.localizedDescription
-            signalProbeDetails = error.localizedDescription
+            signalProbeDetails = ""
         }
     }
 
@@ -418,7 +413,7 @@ struct ContentView: View {
                 signalProbe: roomController.snapshot.signalProbe
             )
         )
-        pairingStatus = ([advice.title, advice.summary] + advice.nextActions).joined(separator: "\n")
+        pairingStatus = advice.title
     }
 
     private func applyResolvedInvitePayload(_ rawValue: String, sourceLabel: String) {
@@ -431,8 +426,7 @@ struct ContentView: View {
             invitePayload = rawValue
             roomCode = resolved.roomID
             signalURL = resolved.signalURL
-            refreshPairingStatus()
-            pairingStatus = "\(sourceLabel)：已识别并回填房间号与信令地址，可直接加入房间。\n\(pairingStatus)"
+            pairingStatus = "\(sourceLabel) · 房间 \(resolved.roomID)"
         } catch {
             pairingStatus = "\(sourceLabel)：\(error.localizedDescription)"
         }

@@ -1,0 +1,76 @@
+<p align="center"><img src="desktop-client/public/logo-mohe-bear.png" width="88" height="88" alt="Mohe Bear"></p>
+
+# Mohe Transfer
+
+[简体中文](README.md) · English · [Download v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.0)
+
+## Overview
+
+Mohe Transfer sends files directly between phones and computers. Scan a QR code or enter a six-digit room code in your browser to send photos to your computer or share an entire folder with another device. No account or cloud upload is required.
+
+You can also share a folder from the desktop app, then browse it and download individual files from another device. Keep both devices online throughout the transfer.
+
+![Room pairing and file transfers in the Mohe Transfer web app, shown in Chinese](docs/web.png)
+
+## Downloads
+
+**For two computers on the same local network, all you need is the desktop app.** To open the web app on a phone with a QR code or pair devices across networks with a room code, run the server package on a computer, NAS, or server. If someone already hosts a site you can use, just open its URL.
+
+| Platform | Desktop or mobile app | Self-hosted web app and signaling server |
+| --- | --- | --- |
+| Windows x64 | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-windows-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-windows-amd64.zip) |
+| macOS Apple silicon | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-arm64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-macos-arm64.zip) |
+| macOS Intel | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-macos-amd64.zip) |
+| Linux x64 | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-linux-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-linux-amd64.zip) |
+| Linux ARM64 | Browser | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-linux-arm64.zip) |
+| Android 8.0+ | [Test APK](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-android-debug.apk) | — |
+| iPhone / iPad | Browser only. No IPA yet. | — |
+
+Extract the entire desktop ZIP into its own folder. Open `墨盒轻传.app` or `MoheTransfer.exe`, or run `./MoheTransfer`. The macOS apps are signed locally and have not been notarized. The Windows app is unsigned. The Android APK uses a debug signature and is for testing only. Verify downloads against the [SHA-256 checksums](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/SHA256SUMS.txt).
+
+## Your first transfer
+
+- **Local network** — On both computers, open 「局域网直连」 and click 「开启接收」 to enable receiving. Select the other computer from the list of nearby devices. This works without a signaling server.
+- **Web** — Open the same site on both devices. On one device, click 「创建房间」 to create a room. On the other, scan the QR code, open the invitation link, or enter the room code. By default, you have 10 minutes to join. Share the invitation only with the intended recipient.
+- **Desktop across networks** — Enter the same reachable signaling URL on both devices, such as `wss://transfer.example.com/ws`. Then create or join a room. The default URL, `ws://127.0.0.1:8080/ws`, points to the local computer.
+- **Send and receive files** — Once you see 「已加密」, the connection is encrypted. Select or drag in files or folders. The web app downloads received files automatically by default. Clear the checkbox to download them manually after verification. The desktop app can export multiple files at once while preserving relative paths.
+- **Browse a shared folder** — In the desktop app, click 「选择共享目录」 to choose a folder. In the web app, open 「浏览对端共享目录」, click 「浏览远端共享」 to browse, then 「拉取文件」 to download a file. To stop sharing, click 「清空共享目录」 on the desktop. Download videos before playing them.
+
+The web and desktop apps transfer files over WebRTC data channels. They use ECDH P-256 and HKDF to derive keys, AES-256-GCM to encrypt each chunk, and SHA-256 to verify files. The signaling server handles pairing and connection setup. If direct connections are blocked, you can configure TURN to relay encrypted traffic. Open 「设置与诊断」 to view the connection path and logs.
+
+## Run the web server
+
+Extract the server ZIP and open a terminal in the directory containing `web/`. Run `./signal-server`, or `.\signal-server.exe` in Windows PowerShell. No development tools are required. To test locally, open <http://127.0.0.1:8080/> in two browser windows.
+
+**Other devices need HTTPS and WSS to access the site.** Configure a trusted certificate or use a reverse proxy to forward both the web app and WebSocket connections at `/ws`. Create the room at a URL the other device can reach. See the [quick start guide included with the server](docs/web-quickstart.md).
+
+| Environment variable | Purpose and default |
+| --- | --- |
+| `SIGNAL_ADDR` | Listen address, default `:8080`. The Node.js server also accepts `PORT`. |
+| `WEB_DIST_DIR` | Directory for static files. The packaged server defaults to `./web`. |
+| `ROOM_TTL_MINUTES` | Time allowed to join a room, in minutes. Defaults to `10`. |
+| `ICE_STUN_URLS` | Comma-separated STUN URLs. Defaults to `stun:stun.l.google.com:19302`. |
+| `ICE_TURN_URLS` | Optional comma-separated TURN URLs. |
+| `ICE_TURN_USERNAME`, `ICE_TURN_CREDENTIAL` | TURN username and credential. Clients receive these values, so use short-lived credentials with usage limits. |
+| `TLS_CERT_FILE`, `TLS_KEY_FILE` | Set both certificate and private key paths to enable HTTPS. Keep the private key outside the static files directory. |
+
+The server exposes `/`, `/ws`, `/health`, `/version`, and `/ice-config`. The web app connects to `/ws` on the same origin by default. Add `?room=123456` to the URL to join a room automatically.
+
+## Run from source
+
+Use Node.js 22.12+ and pnpm 10. Run these commands from the repository root to serve the web app and signaling through the built-in Node.js server.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test
+pnpm build:web
+pnpm start:web
+```
+
+- **Desktop** — After building the web app, run `pnpm --filter desktop-client start` in a second terminal. For development, run `pnpm dev:web` and set `ELECTRON_RENDERER_URL=http://127.0.0.1:5173` before starting Electron. Use `VITE_DEFAULT_SIGNAL_URL` to set the default signaling URL.
+- **Go server** — Use [Go 1.26+](signal-server/go.mod). After building the web app, run `go test ./...` and `go run ./cmd/server` in `signal-server/`. Choose either Go or Node.js, as both use the same port by default.
+- **Desktop and server packages** — Run `pnpm build:web` first. To package the Go server and web app, install Go and zip, then run `VERSION=0.1.0 sh scripts/package-server.sh`. To build desktop packages, run `bash scripts/package-desktop.sh` on macOS with the Xcode Command Line Tools installed. Packages appear in `dist/release/`.
+- **Android** — Install JDK 17, Android SDK 35, and Build Tools 35.0.0. Run `./gradlew testDebugUnitTest assembleDebug` in `android-client/`. The APK appears in `app/build/outputs/apk/debug/`.
+- **iOS** — Run `swift build` in `ios-client/` to check the core library. Use XcodeGen to run `xcodegen generate`, then open `P2PTransferiOS.xcodeproj` in a full Xcode installation and configure signing.
+
+[Shared protocol](packages/shared-protocol/src/index.js) · [Development progress](docs/development-progress.md) · [Product plan](docs/p2p-cross-platform-prd.md)

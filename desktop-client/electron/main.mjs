@@ -19,7 +19,7 @@ const { app, BrowserWindow, dialog, ipcMain, session: electronSession } = electr
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const APP_DISPLAY_NAME = "轻传 NAS";
+const APP_DISPLAY_NAME = "墨盒轻传";
 
 const peerId = generateClientId();
 const discoveryService = new LanDiscoveryService({ peerId });
@@ -293,19 +293,23 @@ function toArrayBuffer(binaryPayload) {
 
 function createWindow() {
   const window = new BrowserWindow({
+    title: APP_DISPLAY_NAME,
     width: 1400,
     height: 900,
     minWidth: 1100,
     minHeight: 760,
     backgroundColor: "#f4ede4",
+    icon: path.join(__dirname, "..", app.isPackaged ? "dist" : "public", "logo-mohe-bear.png"),
     webPreferences: {
-      preload: path.join(__dirname, "preload.mjs"),
+      preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false
     }
   });
 
-  const rendererUrl = process.env.ELECTRON_RENDERER_URL;
+  // The shared HTML title describes the web client only.
+  window.on("page-title-updated", (event) => event.preventDefault());
+  const rendererUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL;
   if (rendererUrl) {
     void window.loadURL(rendererUrl);
   } else {

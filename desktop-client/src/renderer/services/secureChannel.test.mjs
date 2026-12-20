@@ -77,3 +77,19 @@ test("secure channel rejects decryption when transfer metadata changes", async (
     /The operation failed|operation-specific reason|provided data is too small|decrypt/
   );
 });
+
+test("concurrent local and remote hellos use the same local key pair", async () => {
+  const desktop = new SecureChannel();
+  const web = new SecureChannel();
+  const desktopHello = await desktop.createHelloPayload();
+  const [webHello] = await Promise.all([
+    web.createHelloPayload(),
+    web.acceptHelloPayload(desktopHello)
+  ]);
+  assert.deepEqual(await web.createHelloPayload(), webHello);
+  await desktop.acceptHelloPayload(webHello);
+  const plaintext = new Uint8Array([1, 2, 3]);
+  const frame = await desktop.encryptChunk(plaintext, { transferId: "shared", chunkIndex: 1 });
+  const result = await web.decryptChunk(frame, { transferId: "shared", expectedChunkIndex: 1 });
+  assert.deepEqual(new Uint8Array(result.buffer), plaintext);
+});

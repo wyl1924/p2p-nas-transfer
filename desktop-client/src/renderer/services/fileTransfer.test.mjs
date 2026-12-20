@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
 import test from "node:test";
 
+import { SecureChannel } from "./secureChannel.js";
 import {
+  TRANSFER_CONTROL_KINDS as kinds,
   buildTransferFingerprint,
   canResumeIncomingTransfer,
   createIncomingTransfer,
   createOutgoingTransfer,
+  createPeerMessageHandler,
   createTransferHistoryEntry,
   digestArrayBuffer,
   estimateRemainingSeconds,
@@ -14,6 +18,123 @@ import {
   formatSpeed,
   summarizeReceivedChunks
 } from "./fileTransfer.js";
+
+test("an ordered burst finishes decryption and verification before the next manifest", async () => {
+  const sender = new SecureChannel();
+  const receiver = new SecureChannel();
+  const senderHello = await sender.createHelloPayload();
+  await sender.acceptHelloPayload(await receiver.createHelloPayload());
+  await receiver.acceptHelloPayload(senderHello);
+  const chunks = [new Uint8Array(65536).fill(1), new Uint8Array(65536).fill(2), new Uint8Array([3])];
+  const encrypted = await Promise.all(
+    chunks.map((chunk, index) => sender.encryptChunk(chunk.buffer, { transferId: "a", chunkIndex: index + 1 }))
+  );
+
+  const events = [];
+  const received = [];
+  const receive = createPeerMessageHandler({
+    isActive: () => true,
+    onError: assert.fail,
+    async onMessage(payload) {
+      if (payload instanceof ArrayBuffer) {
+        const chunk = await receiver.decryptChunk(payload, {
+          transferId: "a",
+          expectedChunkIndex: received.length + 1
+        });
+        received.push(chunk.buffer);
+        events.push(chunk.chunkIndex);
+      } else if (payload.kind === kinds.FILE_COMPLETE) {
+        const buffer = await new Blob(received).arrayBuffer();
+        events.push(await digestArrayBuffer(buffer));
+      } else {
+        await Promise.resolve();
+        events.push(payload.transferId || payload.kind);
+      }
+    }
+  });
+
+  const burst = [
+    { kind: kinds.FILE_MANIFEST, transferId: "a" },
+    { kind: kinds.FILE_RESUME_ACK },
+    ...encrypted,
+    { kind: kinds.FILE_COMPLETE, transferId: "a" },
+    { kind: kinds.FILE_MANIFEST, transferId: "b" }
+  ];
+  await Promise.all(burst.map(receive));
+  const digest = await digestArrayBuffer(await new Blob(chunks).arrayBuffer());
+  assert.deepEqual(events, ["a", kinds.FILE_RESUME_ACK, 1, 2, 3, digest, "b"]);
+});
+
+test("a pull awaiting resume does not block incoming files or the peer's resume request", async () => {
+  const gate = new EventEmitter();
+  const receive = createPeerMessageHandler({
+    isActive: () => true,
+    onError: assert.fail,
+    async onMessage({ kind }) {
+      if (kind === kinds.FILE_PULL_REQUEST) await once(gate, "resume");
+      if (kind === kinds.FILE_MANIFEST) {
+        gate.emit("started");
+        await once(gate, "ready");
+      }
+      if (kind === kinds.FILE_RESUME_REQUEST) gate.emit("resume");
+    }
+  });
+
+  const pull = receive({ kind: kinds.FILE_PULL_REQUEST });
+  const started = once(gate, "started");
+  const manifest = receive({ kind: kinds.FILE_MANIFEST });
+  await started;
+  assert.equal(gate.listenerCount("resume"), 1);
+  await receive({ kind: kinds.FILE_RESUME_REQUEST });
+  await pull;
+  gate.emit("ready");
+  await manifest;
+});
+
+test("a closed session skips pending messages and stale errors without delaying a new session", async () => {
+  let active = true;
+  const gate = new EventEmitter();
+  const events = [];
+  const old = createPeerMessageHandler({
+    isActive: () => active,
+    onError: assert.fail,
+    async onMessage(payload, isActive) {
+      events.push(payload);
+      gate.emit("started");
+      await once(gate, "finish");
+      if (isActive()) events.push("stale write");
+      throw new Error("stale decrypt");
+    }
+  });
+  const started = once(gate, "started");
+  const first = old("chunk");
+  const queued = old("complete");
+  await started;
+  active = false;
+  const next = createPeerMessageHandler({
+    isActive: () => true,
+    onMessage: (payload) => events.push(payload),
+    onError: assert.fail
+  });
+  await next("manifest");
+  gate.emit("finish");
+  await Promise.all([first, queued]);
+  assert.deepEqual(events, ["chunk", "manifest"]);
+});
+
+test("a failed message reports its error and releases the receive queue", async () => {
+  const events = [];
+  const receive = createPeerMessageHandler({
+    isActive: () => true,
+    onError: (error) => events.push(error.message),
+    async onMessage(payload) {
+      if (payload === "bad") throw new Error("invalid chunk");
+      events.push(payload);
+    }
+  });
+  await Promise.all([receive("bad"), receive("next")]);
+  assert.deepEqual(events, ["invalid chunk", "next"]);
+});
 
 test("formatBytes renders readable file sizes", () => {
   assert.equal(formatBytes(0), "0 B");

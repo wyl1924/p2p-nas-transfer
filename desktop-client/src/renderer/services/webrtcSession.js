@@ -154,9 +154,10 @@ export function summarizeConnectionDiagnostics(statsReport, extras = {}) {
 }
 
 export class WebRTCSession extends EventTarget {
-  constructor({ iceServers = [], lanOnly = false }) {
+  constructor({ iceServers = [], lanOnly = false, iceGatheringTimeoutMs = 5000 }) {
     super();
     this.iceServers = lanOnly ? [] : iceServers;
+    this.iceGatheringTimeoutMs = iceGatheringTimeoutMs;
     this.peerConnection = null;
     this.controlChannel = null;
     this.bufferedAmountLowThreshold = 256 * 1024;
@@ -377,7 +378,7 @@ export class WebRTCSession extends EventTarget {
     };
   }
 
-  async waitForIceGatheringComplete() {
+  async waitForIceGatheringComplete(timeoutMs = this.iceGatheringTimeoutMs) {
     if (!this.peerConnection) {
       return;
     }
@@ -387,14 +388,29 @@ export class WebRTCSession extends EventTarget {
     }
 
     await new Promise((resolve) => {
+      const peerConnection = this.peerConnection;
+      let timeoutId = null;
+
+      const finish = () => {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        peerConnection.removeEventListener("icegatheringstatechange", handler);
+        resolve();
+      };
+
       const handler = () => {
-        if (this.peerConnection.iceGatheringState === "complete") {
-          this.peerConnection.removeEventListener("icegatheringstatechange", handler);
-          resolve();
+        if (peerConnection.iceGatheringState === "complete") {
+          finish();
         }
       };
 
-      this.peerConnection.addEventListener("icegatheringstatechange", handler);
+      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        timeoutId = setTimeout(finish, timeoutMs);
+      }
+
+      peerConnection.addEventListener("icegatheringstatechange", handler);
     });
   }
 }

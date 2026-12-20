@@ -1,242 +1,76 @@
-# 轻传 NAS
+<p align="center"><img src="desktop-client/public/logo-mohe-bear.png" width="88" height="88" alt="墨盒熊"></p>
 
-跨平台客户端 P2P 文件传输项目，目标覆盖 `Windows / macOS / Linux / Android / iOS`。  
-MVP 固定只做两条路径：
+# 墨盒轻传
 
-- 路径 1：同 WiFi 局域网直连
-  - 本地发现
-  - 本地信令
-  - 设备间直接传文件
-- 路径 2：公网 P2P 直连
-  - Go WebSocket 信令
-  - STUN 打洞
-  - 设备间直接传文件
+简体中文 · [English](README.en.md) · [下载 v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.0)
 
-- 轻量级NAS 首版：
-  - 桌面端共享目录 -> 远端浏览目录 -> 按文件主动拉取
+## 简介
 
+墨盒轻传让手机和电脑直接互传文件。用浏览器扫码或输入 6 位房间号，就能把照片传到电脑，或把整个文件夹发给另一台设备。无需注册，也无需先把文件上传到网盘。
 
-## 功能
+想从电脑上取文件时，在桌面端共享一个目录，另一端就可以浏览并按需下载。传输期间，双方需要保持在线。
 
-### 已完成的核心能力
+![墨盒轻传网页版的房间配对与文件传输界面](docs/web.png)
 
-- 同 WiFi 局域网模式：附近设备发现、本地信令、完全不走服务端信令
-- 公网 P2P 模式：房间创建、加入、WebSocket 信令、STUN 打洞
-- 桌面端配对：6 位房间号、邀请串、二维码展示、摄像头扫码、图片扫码
-- 移动端配对：二维码扫码、邀请串回填、`p2p://join?...` 深链打开
-- 文件传输：单文件、多文件、文件夹批量发送，目录相对路径保留
-- 轻量 NAS 首版：桌面端可选择共享目录，桌面 / Android / iOS 可浏览远端目录并主动拉取文件
-- 可靠性：分片、SHA-256 校验、失败重试、会话内续传、跨重启恢复首版
-- 安全性：`ECDH P-256 + HKDF + AES-256-GCM` 应用层端到端加密
-- 可观测性：连接类型、速度、剩余时间、诊断面板、信令自检、排障建议
-- 移动端外部入口：Android 系统分享导入待发送区，iOS 分享扩展导入区
+## 下载
 
-### 当前边界
+**两台电脑在同一局域网内互传，下载桌面端即可。** 想让手机扫码打开网页，或用房间号跨网配对，请在一台电脑、NAS 或服务器上运行网页服务包。已有可用站点时，直接打开网址即可。
 
-- `TURN` 不在 MVP 内，跨网遇到对称 NAT、部分校园网或部分蜂窝网时可能直连失败
-- 轻量 NAS 当前是第一阶段实现：`桌面端作为共享源`，Android / iOS 先作为浏览和拉取客户端
-- 轻量 NAS 当前不是真流式视频，不做 SMB / WebDAV / 系统级同步盘；视频文件目前是“拉取到本机后播放”
-- Android 代码已收口到宿主构建入口，但当前环境下除了 `Android SDK Platform 35`，还存在 `org.webrtc:google-webrtc:1.0.32006` 依赖坐标待收口
-- iOS Core 可 `swift build`，但 App 宿主和真机联调还没最终验证
-- 桌面端渲染层已可构建，Electron 宿主级完整打包和跨平台安装包联调还未最终收口
+| 系统 | 桌面端或移动端 | 自托管网页与信令服务 |
+| --- | --- | --- |
+| Windows x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-windows-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-windows-amd64.zip) |
+| macOS Apple 芯片 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-arm64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-macos-arm64.zip) |
+| macOS Intel | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-macos-amd64.zip) |
+| Linux x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-linux-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-linux-amd64.zip) |
+| Linux ARM64 | 浏览器 | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-linux-arm64.zip) |
+| Android 8.0+ | [测试版 APK](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-android-debug.apk) | — |
+| iPhone / iPad | 浏览器，暂无 IPA | — |
 
-## 使用方式
+将桌面端 ZIP 完整解压到独立目录，打开 `墨盒轻传.app`、`MoheTransfer.exe` 或运行 `./MoheTransfer`。macOS 包仅做了本地签名，未经公证，Windows 包未签名。Android 使用调试签名，仅供测试。可用 [SHA-256 清单](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/SHA256SUMS.txt) 核对下载文件。
 
-### 普通互传
+## 第一次传文件
 
-- 同 WiFi：一端开启接收，另一端从附近设备列表直连
-- 跨网络：创建房间，另一端输入房间号、粘贴邀请串或扫码加入
-- 建连完成且加密握手完成后，可以发送单文件、多文件或整个文件夹
+- **局域网**　两台电脑都在「局域网直连」中点击「开启接收」，再从附近设备中选择对方。此方式无需搭建信令服务。
+- **网页**　双方打开同一站点。一端点击「创建房间」，另一端扫码、打开邀请链接或输入房间号。房间默认等待 10 分钟。只把邀请发给接收人。
+- **桌面端跨网**　双方填写同一个可访问的信令地址，如 `wss://transfer.example.com/ws`，再创建或加入房间。默认的 `ws://127.0.0.1:8080/ws` 指向本机。
+- **收发文件**　显示「已加密」后，选择或拖入文件、文件夹。网页默认自动下载，可取消勾选并在校验后手动下载。桌面端可批量导出并保留相对路径。
+- **轻量 NAS**　桌面端点击「选择共享目录」。网页端依次点击「浏览对端共享目录」「浏览远端共享」「拉取文件」。用完后在桌面端点击「清空共享目录」停止共享。视频需下载后播放。
 
-### 轻量 NAS
+网页和桌面端通过 WebRTC 数据通道传输文件，使用 ECDH P-256、HKDF 和 AES-256-GCM 加密分片，并用 SHA-256 校验文件。信令服务负责配对和连接协商。若直连受限，可配置 TURN 转发加密流量。通过「设置与诊断」查看连接路径和日志。
 
-- 在桌面端选择一个本地共享目录
-- 另一台已连接设备打开“轻量 NAS / 浏览远端共享”
-- 进入目录后点选文件，即可向桌面端发起主动拉取
-- 拉取后的文件仍然走现有 P2P 加密分片传输链路
+## 运行网页服务
 
-## 项目结构
+解压服务包，进入包含 `web/` 的目录，运行 `./signal-server`，Windows PowerShell 下运行 `.\signal-server.exe`。无需安装开发工具。可在本机用两个浏览器窗口打开 <http://127.0.0.1:8080/> 测试。
 
-- `desktop-client`：Electron + Vue 3 桌面客户端
-- `android-client`：Kotlin Android 客户端
-- `ios-client`：Swift / SwiftUI iOS 客户端
-- `signal-server`：Go 信令服务
-- `packages/shared-protocol`：共享协议与工具
-- `docs`：方案文档和开发进度
+**其他设备访问需要 HTTPS 和 WSS。** 配置受信任的证书，或通过反向代理转发网页和 `/ws` 的 WebSocket 连接。请在对方也能访问的网址上创建房间。详见[随包启动说明](docs/web-quickstart.md)。
 
-## 部署
+| 环境变量 | 用途与默认值 |
+| --- | --- |
+| `SIGNAL_ADDR` | 监听地址，默认 `:8080`。Node.js 版也支持 `PORT` |
+| `WEB_DIST_DIR` | 指定静态网站目录。服务包默认读取 `./web` |
+| `ROOM_TTL_MINUTES` | 等待加入的分钟数，默认 `10` |
+| `ICE_STUN_URLS` | STUN 地址，默认 `stun:stun.l.google.com:19302`，多个地址用逗号分隔 |
+| `ICE_TURN_URLS` | 可选 TURN 地址，多个地址用逗号分隔 |
+| `ICE_TURN_USERNAME`、`ICE_TURN_CREDENTIAL` | TURN 用户名和凭据，会下发给客户端，建议使用短期、限额凭据 |
+| `TLS_CERT_FILE`、`TLS_KEY_FILE` | 同时指定证书和私钥路径可启用 HTTPS，私钥放在静态目录外 |
 
-### 1. 基础环境
+服务提供 `/`、`/ws`、`/health`、`/version` 和 `/ice-config`。网页默认连接同源 `/ws`，支持 `?room=123456` 自动加入。
 
-- Node.js `20+`
-- `pnpm`
-- Go `1.26+`（以 [signal-server/go.mod](/Users/wyl/Documents/GitHub/p2p-nas-transfer/signal-server/go.mod) 为准）
-- Android 构建：JDK `17`、Android SDK、Build Tools `35.0.0`
-- iOS 构建：Xcode、`xcodegen`、iOS SDK
+## 从源码运行
 
-### 2. 安装依赖
+使用 Node.js 22.12+ 和 pnpm 10。在仓库根目录执行以下命令，即可用内置 Node.js 服务托管网页和信令。
 
-```bash
-pnpm install
-```
-
-### 3. 部署信令服务
-
-开发环境直接启动：
-
-```bash
-cd signal-server
-go run ./cmd/server
-```
-
-生产环境建议先编译再部署：
-
-```bash
-cd signal-server
-go build -o bin/signal-server ./cmd/server
-./bin/signal-server
-```
-
-### 4. 服务端环境变量
-
-- `SIGNAL_ADDR`：监听地址，默认 `:8080`
-- `ICE_STUN_URLS`：STUN 地址列表，默认 `stun:stun.l.google.com:19302`
-- `ROOM_TTL_MINUTES`：房间有效期，默认 `10`
-
-### 5. 信令服务接口
-
-- `GET /health`
-- `GET /version`
-- `GET /ice-config`
-- `GET /ws`
-
-## 启动
-
-### 桌面端开发启动
-
-终端 1：
-
-```bash
-pnpm --filter desktop-client dev
-```
-
-终端 2：
-
-```bash
-ELECTRON_RENDERER_URL=http://127.0.0.1:5173 pnpm --filter desktop-client start
-```
-
-可选环境变量：
-
-- `VITE_DEFAULT_SIGNAL_URL`：桌面端默认显示的信令地址
-
-### 协议与前端测试
-
-```bash
+```sh
+pnpm install --frozen-lockfile
 pnpm test
+pnpm build:web
+pnpm start:web
 ```
 
-仅跑协议测试：
+- **桌面端**　构建网页后，在另一终端执行 `pnpm --filter desktop-client start`。开发时可用 `pnpm dev:web`，并在启动 Electron 前设置 `ELECTRON_RENDERER_URL=http://127.0.0.1:5173`。用 `VITE_DEFAULT_SIGNAL_URL` 指定默认信令地址。
+- **Go 服务**　使用 [Go 1.26+](signal-server/go.mod)。构建网页后，在 `signal-server/` 执行 `go test ./...` 和 `go run ./cmd/server`。与 Node.js 服务任选其一，默认端口相同。
+- **桌面与服务打包**　先执行 `pnpm build:web`。使用 `VERSION=0.1.0 sh scripts/package-server.sh` 打包 Go 服务和网页，需安装 Go 和 zip。在装有 Xcode 命令行工具的 macOS 上执行 `bash scripts/package-desktop.sh` 生成桌面包。产物位于 `dist/release/`。
+- **Android**　准备 JDK 17、Android SDK 35 和 Build Tools 35.0.0，在 `android-client/` 执行 `./gradlew testDebugUnitTest assembleDebug`。APK 在 `app/build/outputs/apk/debug/`。
+- **iOS**　在 `ios-client/` 执行 `swift build` 检查核心库。使用 XcodeGen 运行 `xcodegen generate`，在完整 Xcode 中打开 `P2PTransferiOS.xcodeproj` 并配置签名。
 
-```bash
-pnpm test:protocol
-```
-
-### Android 本地启动 / 校验
-
-```bash
-cd android-client
-./gradlew --version
-./gradlew help
-```
-
-如本机 Android SDK 与 WebRTC 依赖都已就绪，可继续：
-
-```bash
-./gradlew testDebugUnitTest
-./gradlew assembleDebug
-```
-
-### iOS 本地启动 / 校验
-
-先生成 Xcode 工程：
-
-```bash
-cd ios-client
-xcodegen generate
-```
-
-Core 层编译检查：
-
-```bash
-swift build
-```
-
-如需在 Xcode 打开：
-
-```bash
-open P2PTransferiOS.xcodeproj
-```
-
-## 打包
-
-### 桌面端
-
-当前仓库已支持渲染层正式构建：
-
-```bash
-pnpm --filter desktop-client build
-```
-
-说明：
-
-- 这一步会生成 `desktop-client/dist`
-- 当前仓库还没有最终收口 `exe / dmg / deb` 安装包流水线，Electron 宿主打包仍需在完成宿主联调后补最终发布脚本
-
-### Go 信令服务
-
-```bash
-cd signal-server
-go build -o bin/signal-server ./cmd/server
-```
-
-### Android
-
-```bash
-cd android-client
-./gradlew assembleDebug
-./gradlew assembleRelease
-```
-
-说明：
-
-- 当前代码已补齐 `gradlew` / `gradle-wrapper`
-- 若本机 Android 35 平台包未安装完成，构建会卡在 SDK 安装阶段
-
-### iOS
-
-```bash
-cd ios-client
-xcodegen generate
-xcodebuild -project P2PTransferiOS.xcodeproj -scheme P2PTransferiOS -configuration Release -sdk iphoneos archive -archivePath build/P2PTransferiOS.xcarchive
-```
-
-说明：
-
-- 代码层已具备 App、Share Extension、深链和局域网主链路
-- 最终归档、签名、TestFlight / App Store 发布仍需真机与签名环境验证
-
-## 当前验证状态
-
-- `pnpm test`：通过
-- `pnpm --filter desktop-client build`：通过
-- `cd ios-client && swift build`：通过
-- `cd ios-client && swift test`：当前环境受 `xcrun` / XCTest 路径影响，未通过
-- `cd android-client && ./gradlew --version`：通过
-- `cd android-client && ./gradlew help`：通过
-- `cd android-client && JAVA_HOME=... ./gradlew testDebugUnitTest`：当前卡在 Android WebRTC 依赖坐标解析，`org.webrtc:google-webrtc:1.0.32006` 还需收口
-
-更细的开发状态见：
-
-- [docs/development-progress.md](/Users/wyl/Documents/GitHub/p2p-nas-transfer/docs/development-progress.md)
-- [docs/p2p-cross-platform-prd.md](/Users/wyl/Documents/GitHub/p2p-nas-transfer/docs/p2p-cross-platform-prd.md)
+[共享协议](packages/shared-protocol/src/index.js) · [开发进度](docs/development-progress.md) · [产品方案](docs/p2p-cross-platform-prd.md)

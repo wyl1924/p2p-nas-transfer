@@ -1,6 +1,5 @@
-import electron from "electron";
-
-const { contextBridge, ipcRenderer } = electron;
+// Sandboxed preload scripts use Electron's restricted CommonJS loader.
+const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("p2pDesktop", {
   getConfig: () => ipcRenderer.invoke("app:get-config"),

@@ -11,6 +11,10 @@ dependencyResolutionManagement {
   repositories {
     google()
     mavenCentral()
+    // The original Google WebRTC AAR was published to JCenter.
+    maven("https://maven.aliyun.com/repository/jcenter") {
+      content { includeVersion("org.webrtc", "google-webrtc", "1.0.32006") }
+    }
   }
 }
 

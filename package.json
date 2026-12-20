@@ -9,8 +9,12 @@
     ]
   },
   "scripts": {
-    "test": "node --test packages/shared-protocol/test/*.test.mjs desktop-client/src/renderer/services/*.test.mjs",
+    "build:web": "pnpm --filter desktop-client build",
+    "dev:web": "pnpm --filter desktop-client dev",
+    "start:web": "node web-server/server.mjs",
+    "test": "node --test packages/shared-protocol/test/*.test.mjs desktop-client/src/renderer/services/*.test.mjs web-server/*.test.mjs",
     "test:protocol": "node --test packages/shared-protocol/test/*.test.mjs",
-    "test:file-transfer": "node --test desktop-client/src/renderer/services/*.test.mjs"
+    "test:file-transfer": "node --test desktop-client/src/renderer/services/*.test.mjs",
+    "test:web-server": "node --test web-server/*.test.mjs"
   }
 }
