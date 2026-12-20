@@ -1,5 +1,9 @@
 # 墨盒轻传跨设备 P2P 互传方案
 
+## Web v0.1.1
+
+局域网和公网均可使用 HTTP 配合 WS，或 HTTPS 配合 WSS。浏览器优先使用原生 Web Crypto。普通 HTTP 下若缺少 SubtleCrypto，网页按需加载兼容库，沿用现有文件加密与校验协议。网页和信令本身的安全性取决于 TLS 配置。部署方式见[网页服务启动说明](web-quickstart.md)。
+
 ## v0.1.0 交付范围
 
 本版新增浏览器入口。网页和 Electron 共用 Vue 界面，通过 6 位房间号、网页链接或二维码配对。桌面端可共享目录，浏览器可浏览和拉取。Go 或 Node.js 可同时提供静态网页和信令。连接协商的 `iceServers` 支持按需配置 TURN 的 `urls`、`username` 和 `credential`，默认只提供 STUN。

@@ -46,6 +46,10 @@ export default defineConfig({
             return undefined;
           }
 
+          if (id.includes("node_modules/@noble/")) {
+            return "vendor-http-crypto";
+          }
+
           if (id.includes("node_modules/element-plus")) {
             return "vendor-element-plus";
           }

@@ -2,7 +2,7 @@
 
 # 墨盒轻传
 
-简体中文 · [English](README.en.md) · [下载 v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.0)
+简体中文 · [English](README.en.md) · [网页服务 v0.1.1](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.1) · [客户端 v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.0)
 
 ## 简介
 
@@ -18,22 +18,24 @@
 
 | 系统 | 桌面端或移动端 | 自托管网页与信令服务 |
 | --- | --- | --- |
-| Windows x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-windows-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-windows-amd64.zip) |
-| macOS Apple 芯片 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-arm64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-macos-arm64.zip) |
-| macOS Intel | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-macos-amd64.zip) |
-| Linux x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-linux-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-linux-amd64.zip) |
-| Linux ARM64 | 浏览器 | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-web-linux-arm64.zip) |
+| Windows x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-windows-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-windows-amd64.zip) |
+| macOS Apple 芯片 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-arm64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-macos-arm64.zip) |
+| macOS Intel | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-macos-amd64.zip) |
+| Linux x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-linux-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-linux-amd64.zip) |
+| Linux ARM64 | 浏览器 | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-linux-arm64.zip) |
 | Android 8.0+ | [测试版 APK](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-android-debug.apk) | — |
 | iPhone / iPad | 浏览器，暂无 IPA | — |
 
-将桌面端 ZIP 完整解压到独立目录，打开 `墨盒轻传.app`、`MoheTransfer.exe` 或运行 `./MoheTransfer`。macOS 包仅做了本地签名，未经公证，Windows 包未签名。Android 使用调试签名，仅供测试。可用 [SHA-256 清单](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/SHA256SUMS.txt) 核对下载文件。
+将桌面端 ZIP 完整解压到独立目录，打开 `墨盒轻传.app`、`MoheTransfer.exe` 或运行 `./MoheTransfer`。macOS 包仅做了本地签名，未经公证，Windows 包未签名。Android 使用调试签名，仅供测试。
+
+下载后可用[网页服务 v0.1.1](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/SHA256SUMS.txt) 或[桌面端与 Android v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/SHA256SUMS.txt) 的 SHA-256 清单核对文件。
 
 ## 第一次传文件
 
 - **局域网**　两台电脑都在「局域网直连」中点击「开启接收」，再从附近设备中选择对方。此方式无需搭建信令服务。
-- **网页**　双方打开同一站点。一端点击「创建房间」，另一端扫码、打开邀请链接或输入房间号。房间默认等待 10 分钟。只把邀请发给接收人。
+- **网页**　双方打开同一站点。一端点击「创建房间」，另一端用手机系统相机扫码、打开邀请链接或输入 6 位房间号。房间默认等待 10 分钟。只把邀请发给接收人。
 - **桌面端跨网**　双方填写同一个可访问的信令地址，如 `wss://transfer.example.com/ws`，再创建或加入房间。默认的 `ws://127.0.0.1:8080/ws` 指向本机。
-- **收发文件**　显示「已加密」后，选择或拖入文件、文件夹。网页默认自动下载，可取消勾选并在校验后手动下载。桌面端可批量导出并保留相对路径。
+- **收发文件**　通过 HTTP 跨设备访问时，等页面显示「文件已加密」再选择或拖入文件、文件夹。HTTPS、本机 localhost 和桌面端显示「已加密」。网页默认自动下载，可取消勾选并在校验后手动下载。桌面端可批量导出并保留相对路径。
 - **轻量 NAS**　桌面端点击「选择共享目录」。网页端依次点击「浏览对端共享目录」「浏览远端共享」「拉取文件」。用完后在桌面端点击「清空共享目录」停止共享。视频需下载后播放。
 
 网页和桌面端通过 WebRTC 数据通道传输文件，使用 ECDH P-256、HKDF 和 AES-256-GCM 加密分片，并用 SHA-256 校验文件。信令服务负责配对和连接协商。若直连受限，可配置 TURN 转发加密流量。通过「设置与诊断」查看连接路径和日志。
@@ -42,7 +44,12 @@
 
 解压服务包，进入包含 `web/` 的目录，运行 `./signal-server`，Windows PowerShell 下运行 `.\signal-server.exe`。无需安装开发工具。可在本机用两个浏览器窗口打开 <http://127.0.0.1:8080/> 测试。
 
-**其他设备访问需要 HTTPS 和 WSS。** 配置受信任的证书，或通过反向代理转发网页和 `/ws` 的 WebSocket 连接。请在对方也能访问的网址上创建房间。详见[随包启动说明](docs/web-quickstart.md)。
+**局域网和公网都支持 HTTP。** 默认使用 8080 端口，无需证书。两端打开相同的网址，把示例地址换成你的服务器地址。
+
+- 局域网可用 `http://192.168.1.100:8080/`。
+- 公网可用 `http://transfer.example.com:8080/` 或 `http://203.0.113.10:8080/`。确保域名或公网 IP 和端口可达，使用反向代理时需转发 `/ws` 的 WebSocket 连接。
+
+HTTP 下仍使用 WebRTC、文件分片加密和 SHA-256 校验。网页和 WS 信令缺少 [TLS 保护](https://developer.mozilla.org/zh-CN/docs/Web/Security/Defenses/Transport_Layer_Security)，可能被窃听或篡改。**公网建议使用 HTTPS 和 WSS。** 详见[随包启动说明](docs/web-quickstart.md)。
 
 | 环境变量 | 用途与默认值 |
 | --- | --- |
@@ -54,7 +61,7 @@
 | `ICE_TURN_USERNAME`、`ICE_TURN_CREDENTIAL` | TURN 用户名和凭据，会下发给客户端，建议使用短期、限额凭据 |
 | `TLS_CERT_FILE`、`TLS_KEY_FILE` | 同时指定证书和私钥路径可启用 HTTPS，私钥放在静态目录外 |
 
-服务提供 `/`、`/ws`、`/health`、`/version` 和 `/ice-config`。网页默认连接同源 `/ws`，支持 `?room=123456` 自动加入。
+服务提供 `/`、`/ws`、`/health`、`/version` 和 `/ice-config`。网页默认连接同源 `/ws`，HTTP 使用 WS，HTTPS 使用 WSS。链接带 `?room=123456` 时自动加入房间。
 
 ## 从源码运行
 
@@ -69,7 +76,7 @@ pnpm start:web
 
 - **桌面端**　构建网页后，在另一终端执行 `pnpm --filter desktop-client start`。开发时可用 `pnpm dev:web`，并在启动 Electron 前设置 `ELECTRON_RENDERER_URL=http://127.0.0.1:5173`。用 `VITE_DEFAULT_SIGNAL_URL` 指定默认信令地址。
 - **Go 服务**　使用 [Go 1.26+](signal-server/go.mod)。构建网页后，在 `signal-server/` 执行 `go test ./...` 和 `go run ./cmd/server`。与 Node.js 服务任选其一，默认端口相同。
-- **桌面与服务打包**　先执行 `pnpm build:web`。使用 `VERSION=0.1.0 sh scripts/package-server.sh` 打包 Go 服务和网页，需安装 Go 和 zip。在装有 Xcode 命令行工具的 macOS 上执行 `bash scripts/package-desktop.sh` 生成桌面包。产物位于 `dist/release/`。
+- **桌面与服务打包**　先执行 `pnpm build:web`。使用 `VERSION=0.1.1 sh scripts/package-server.sh` 打包 Go 服务和网页，需安装 Go 和 zip。在装有 Xcode 命令行工具的 macOS 上执行 `bash scripts/package-desktop.sh` 生成桌面包。产物位于 `dist/release/`。
 - **Android**　准备 JDK 17、Android SDK 35 和 Build Tools 35.0.0，在 `android-client/` 执行 `./gradlew testDebugUnitTest assembleDebug`。APK 在 `app/build/outputs/apk/debug/`。
 - **iOS**　在 `ios-client/` 执行 `swift build` 检查核心库。使用 XcodeGen 运行 `xcodegen generate`，在完整 Xcode 中打开 `P2PTransferiOS.xcodeproj` 并配置签名。
 

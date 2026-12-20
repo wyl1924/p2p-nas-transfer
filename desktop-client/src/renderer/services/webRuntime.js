@@ -84,13 +84,37 @@ export function extractRoomJoinParamsFromLocation(locationObj = globalThis.windo
   };
 }
 
-export function isSecureCryptoContext({
-  cryptoObj = globalThis.crypto,
-  isSecureContext = globalThis.window?.isSecureContext
+export async function tryCopyText(text, {
+  navigatorObj = globalThis.navigator,
+  documentObj = globalThis.document
 } = {}) {
-  if (isSecureContext === false) {
+  // Plain HTTP often has no Clipboard API. Only report success if the browser
+  // confirms the write, so the caller can offer manual selection otherwise.
+  if (navigatorObj?.clipboard?.writeText) {
+    try {
+      await navigatorObj.clipboard.writeText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  if (!documentObj?.execCommand) {
     return false;
   }
 
-  return Boolean(cryptoObj?.subtle);
+  const textarea = documentObj.createElement("textarea");
+  textarea.value = text;
+  textarea.readOnly = true;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  documentObj.body.appendChild(textarea);
+  try {
+    textarea.select();
+    return documentObj.execCommand("copy") === true;
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
 }

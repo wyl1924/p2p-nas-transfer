@@ -5,8 +5,8 @@ import {
   buildWebRoomShareUrl,
   deriveSameOriginSignalUrl,
   extractRoomJoinParamsFromLocation,
-  isSecureCryptoContext,
-  resolveWebSignalUrl
+  resolveWebSignalUrl,
+  tryCopyText
 } from "./webRuntime.js";
 
 test("resolveWebSignalUrl derives ws or wss endpoint from current browser location", () => {
@@ -97,8 +97,47 @@ test("extractRoomJoinParamsFromLocation validates room code and optional signal 
   );
 });
 
-test("isSecureCryptoContext detects missing Web Crypto subtle support", () => {
-  assert.equal(isSecureCryptoContext({ cryptoObj: { subtle: {} }, isSecureContext: true }), true);
-  assert.equal(isSecureCryptoContext({ cryptoObj: {}, isSecureContext: true }), false);
-  assert.equal(isSecureCryptoContext({ cryptoObj: { subtle: {} }, isSecureContext: false }), false);
+test("HTTP invitations keep the host, port and path on public and private networks", () => {
+  for (const host of ["drop.example.com", "203.0.113.8:8080", "192.168.1.2:8080", "[2001:db8::42]:8080"]) {
+    const locationObj = new URL(`http://${host}/transfer/`);
+    const signalUrl = resolveWebSignalUrl({ locationObj });
+    assert.equal(signalUrl, `ws://${host}/ws`);
+    const link = buildWebRoomShareUrl({ locationObj, signalUrl, roomId: "001234" });
+    assert.equal(link, `http://${host}/transfer/?room=001234`);
+    assert.deepEqual(extractRoomJoinParamsFromLocation(new URL(link)), { roomId: "001234", signalUrl: "" });
+  }
+});
+
+test("an HTTP invitation preserves a separately configured WSS endpoint", () => {
+  const signalUrl = "wss://signal.example.com/ws";
+  const link = buildWebRoomShareUrl({
+    locationObj: new URL("http://drop.example.com"),
+    signalUrl,
+    roomId: "123456"
+  });
+  assert.deepEqual(extractRoomJoinParamsFromLocation(new URL(link)), { roomId: "123456", signalUrl });
+});
+
+test("copying without the Clipboard API reports the actual result and removes the temporary field", async () => {
+  let field;
+  const documentObj = {
+    createElement: () => ({ style: {}, select() {}, remove() { field = null; } }),
+    body: { appendChild(element) { field = element; } },
+    execCommand(command) { return command === "copy" && field.value === "123456"; }
+  };
+  const options = { navigatorObj: {}, documentObj };
+  assert.equal(await tryCopyText("123456", options), true);
+  assert.equal(field, null);
+  documentObj.execCommand = () => false;
+  assert.equal(await tryCopyText("123456", options), false);
+  assert.equal(field, null);
+  documentObj.execCommand = () => { throw new Error("denied"); };
+  assert.equal(await tryCopyText("123456", options), false);
+  assert.equal(field, null);
+});
+
+test("clipboard permission denial or unavailable copy support allows manual selection", async () => {
+  const clipboard = { async writeText() { throw new Error("denied"); } };
+  assert.equal(await tryCopyText("123456", { navigatorObj: { clipboard } }), false);
+  assert.equal(await tryCopyText("123456", { navigatorObj: {}, documentObj: {} }), false);
 });

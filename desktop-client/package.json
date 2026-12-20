@@ -11,6 +11,9 @@
     "start": "electron ."
   },
   "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.1",
+    "@noble/hashes": "2.5.1",
     "@p2p/shared-protocol": "workspace:*",
     "element-plus": "^2.11.5",
     "vue": "^3.5.13"

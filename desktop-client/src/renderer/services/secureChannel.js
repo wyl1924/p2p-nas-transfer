@@ -1,16 +1,10 @@
+import { loadTransferCrypto } from "./transferCrypto.js";
+
 const SECURE_CHANNEL_ALGORITHM = "ecdh-p256-hkdf-sha256-aes-256-gcm";
 const SECURE_CHANNEL_INFO = new TextEncoder().encode("p2p-transfer/file-chunk-encryption");
 const SECURE_CHANNEL_FRAME_VERSION = 1;
 const SECURE_CHANNEL_IV_BYTES = 12;
 const SECURE_CHANNEL_HEADER_BYTES = 1 + 4 + SECURE_CHANNEL_IV_BYTES;
-
-function getSubtleCrypto() {
-  if (!globalThis.crypto?.subtle) {
-    throw new Error("当前运行环境不支持 Web Crypto");
-  }
-
-  return globalThis.crypto.subtle;
-}
 
 function encodeUtf8(value) {
   return new TextEncoder().encode(String(value ?? ""));
@@ -78,8 +72,7 @@ function buildChunkAdditionalData(transferId, chunkIndex) {
   return encodeUtf8(`${transferId || ""}:${chunkIndex}`);
 }
 
-async function deriveSalt(localPublicKey, remotePublicKey) {
-  const subtle = getSubtleCrypto();
+function deriveSalt(backend, localPublicKey, remotePublicKey) {
   const orderedKeys =
     compareBytes(localPublicKey, remotePublicKey) <= 0
       ? [localPublicKey, remotePublicKey]
@@ -89,14 +82,15 @@ async function deriveSalt(localPublicKey, remotePublicKey) {
   merged.set(orderedKeys[0], 0);
   merged.set(orderedKeys[1], orderedKeys[0].length);
 
-  return subtle.digest("SHA-256", merged);
+  return backend.digest(merged);
 }
 
 export { SECURE_CHANNEL_ALGORITHM };
 
 export class SecureChannel extends EventTarget {
-  constructor() {
+  constructor(cryptoOptions) {
     super();
+    this.cryptoOptions = cryptoOptions;
     this.reset();
   }
 
@@ -106,7 +100,10 @@ export class SecureChannel extends EventTarget {
 
   reset() {
     this.pendingKeyPair = null;
-    this.localKeyPair = null;
+    this.backend = null;
+    if (this.privateKey instanceof Uint8Array) this.privateKey.fill(0);
+    if (this.aesKey instanceof Uint8Array) this.aesKey.fill(0);
+    this.privateKey = null;
     this.localPublicKey = null;
     this.remotePublicKey = null;
     this.aesKey = null;
@@ -171,16 +168,7 @@ export class SecureChannel extends EventTarget {
     const plainBytes = toUint8Array(buffer);
     const iv = globalThis.crypto.getRandomValues(new Uint8Array(SECURE_CHANNEL_IV_BYTES));
     const additionalData = buildChunkAdditionalData(transferId, chunkIndex);
-    const cipherBuffer = await getSubtleCrypto().encrypt(
-      {
-        name: "AES-GCM",
-        iv,
-        additionalData,
-        tagLength: 128
-      },
-      key,
-      plainBytes
-    );
+    const cipherBuffer = await this.backend.encrypt(key, iv, additionalData, plainBytes);
 
     const frame = new Uint8Array(SECURE_CHANNEL_HEADER_BYTES + cipherBuffer.byteLength);
     const view = new DataView(frame.buffer);
@@ -218,16 +206,8 @@ export class SecureChannel extends EventTarget {
     const iv = encryptedBytes.slice(5, SECURE_CHANNEL_HEADER_BYTES);
     const cipherBytes = encryptedBytes.slice(SECURE_CHANNEL_HEADER_BYTES);
     const additionalData = buildChunkAdditionalData(transferId, chunkIndex);
-    const plainBuffer = await getSubtleCrypto().decrypt(
-      {
-        name: "AES-GCM",
-        iv,
-        additionalData,
-        tagLength: 128
-      },
-      await this.waitUntilReady(),
-      cipherBytes
-    );
+    const key = await this.waitUntilReady();
+    const plainBuffer = await this.backend.decrypt(key, iv, additionalData, cipherBytes);
 
     return {
       chunkIndex,
@@ -236,25 +216,22 @@ export class SecureChannel extends EventTarget {
   }
 
   async ensureLocalKeyPair() {
-    if (this.localKeyPair && this.localPublicKey) {
-      return;
-    }
+    if (this.privateKey) return;
 
-    // Both hello handlers can run while Web Crypto is still generating our first key pair.
+    // Both hello handlers can run before key generation has completed.
     if (!this.pendingKeyPair) {
-      this.pendingKeyPair = getSubtleCrypto()
-        .generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])
-        .then(async (pair) => ({
-          pair,
-          publicKey: new Uint8Array(await getSubtleCrypto().exportKey("raw", pair.publicKey))
-        }));
+      this.pendingKeyPair = loadTransferCrypto(this.cryptoOptions).then(async (backend) => ({
+        backend,
+        ...(await backend.generateKeyPair())
+      }));
     }
 
     const pending = this.pendingKeyPair;
     try {
-      const { pair, publicKey } = await pending;
+      const { backend, privateKey, publicKey } = await pending;
       if (pending !== this.pendingKeyPair) throw new Error("会话已重置");
-      this.localKeyPair = pair;
+      this.backend = backend;
+      this.privateKey = privateKey;
       this.localPublicKey = publicKey;
     } catch (error) {
       if (pending === this.pendingKeyPair) this.pendingKeyPair = null;
@@ -263,50 +240,13 @@ export class SecureChannel extends EventTarget {
   }
 
   async deriveKeyIfNeeded() {
-    if (this.aesKey || !this.localKeyPair || !this.remotePublicKey) {
-      return this.aesKey;
-    }
+    const { backend, privateKey, localPublicKey, remotePublicKey } = this;
+    if (this.aesKey || !privateKey || !remotePublicKey) return this.aesKey;
 
-    const remotePublicKey = await getSubtleCrypto().importKey(
-      "raw",
-      this.remotePublicKey,
-      {
-        name: "ECDH",
-        namedCurve: "P-256"
-      },
-      false,
-      []
-    );
-
-    const sharedSecret = await getSubtleCrypto().deriveBits(
-      {
-        name: "ECDH",
-        public: remotePublicKey
-      },
-      this.localKeyPair.privateKey,
-      256
-    );
-
-    const hkdfKey = await getSubtleCrypto().importKey("raw", sharedSecret, "HKDF", false, [
-      "deriveKey"
-    ]);
-    const salt = await deriveSalt(this.localPublicKey, this.remotePublicKey);
-    this.aesKey = await getSubtleCrypto().deriveKey(
-      {
-        name: "HKDF",
-        hash: "SHA-256",
-        salt,
-        info: SECURE_CHANNEL_INFO
-      },
-      hkdfKey,
-      {
-        name: "AES-GCM",
-        length: 256
-      },
-      false,
-      ["encrypt", "decrypt"]
-    );
-
+    const salt = await deriveSalt(backend, localPublicKey, remotePublicKey);
+    const key = await backend.deriveKey(privateKey, remotePublicKey, new Uint8Array(salt), SECURE_CHANNEL_INFO);
+    if (this.privateKey !== privateKey) throw new Error("会话已重置");
+    this.aesKey = key;
     this.dispatchEvent(new Event("ready"));
     return this.aesKey;
   }

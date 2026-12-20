@@ -1,3 +1,4 @@
+import { loadTransferCrypto } from "./transferCrypto.js";
 import {
   DEFAULT_TRANSFER_CHUNK_SIZE,
   TRANSFER_CONTROL_KINDS,
@@ -64,8 +65,12 @@ export async function createOutgoingTransfer(file, options = {}) {
   };
 }
 
-export async function digestArrayBuffer(buffer) {
-  const digest = await crypto.subtle.digest("SHA-256", buffer);
+export async function digestArrayBuffer(buffer, cryptoOptions) {
+  const backend = await loadTransferCrypto(cryptoOptions);
+  const input = ArrayBuffer.isView(buffer)
+    ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+    : new Uint8Array(buffer);
+  const digest = await backend.digest(input);
   const bytes = new Uint8Array(digest);
   return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
 }

@@ -108,6 +108,39 @@ select {
   font-size: 32px;
 }
 
+.http-notice {
+  color: #914815;
+  font-size: 13px;
+}
+
+.manual-copy {
+  width: min(420px, 90vw);
+  border: 0;
+  border-radius: 16px;
+  background: #fffbf5;
+}
+
+.manual-copy::backdrop {
+  background: rgba(26, 23, 20, 0.35);
+}
+
+.manual-copy form {
+  display: grid;
+  gap: 12px;
+}
+
+.manual-copy textarea {
+  padding: 10px;
+  border: 1px solid #b8cfbd;
+  border-radius: 8px;
+  resize: vertical;
+  min-width: 0;
+}
+
+.manual-copy .el-button {
+  justify-self: end;
+}
+
 .connection-banner {
   display: grid;
   gap: 8px;

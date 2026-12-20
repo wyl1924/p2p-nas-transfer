@@ -60,17 +60,21 @@ import { createQrCodeSvg } from "./services/qrCode.js";
 import { detectQrCode, isQrCodeDetectionSupported, loadQrDetectableImage } from "./services/qrScanner.js";
 import { SignalingClient } from "./services/signalingClient";
 import { WebRTCSession } from "./services/webrtcSession";
+import { canUseTransferCrypto } from "./services/transferCrypto.js";
 import {
   buildWebRoomShareUrl,
   extractRoomJoinParamsFromLocation,
-  isSecureCryptoContext,
-  resolveWebSignalUrl
+  resolveWebSignalUrl,
+  tryCopyText
 } from "./services/webRuntime.js";
 
 const brandLogoUrl = `${import.meta.env.BASE_URL}logo-mohe-bear.png`;
 const nativeDesktopApi = window.p2pDesktop ?? null;
 const isWebMode = !nativeDesktopApi;
-const secureCryptoAvailable = isSecureCryptoContext();
+const transferCryptoAvailable = canUseTransferCrypto();
+const isPlainHttp = isWebMode && window.location.protocol === "http:" && !window.isSecureContext;
+const cameraAvailable = typeof navigator.mediaDevices?.getUserMedia === "function";
+const cryptoUnavailableMessage = "当前浏览器不支持文件加密，请更换浏览器。";
 const desktopApi = nativeDesktopApi ?? {
   async getConfig() {
     return {
@@ -146,6 +150,8 @@ const filePickerRef = ref(null);
 const folderPickerRef = ref(null);
 const scanImagePickerRef = ref(null);
 const scannerVideoRef = ref(null);
+const manualCopyDialog = ref(null);
+const manualCopyText = ref("");
 const P2P_CHANNEL_OPEN_TIMEOUT_MS = 20000;
 const RESUME_NEGOTIATION_TIMEOUT_MS = 1500;
 const TRANSFER_SEND_WINDOW_HIGH_WATERMARK = 512 * 1024;
@@ -297,12 +303,17 @@ let qrScannerBusy = false;
 let pendingRemoteDirectoryRequestId = "";
 let pendingRemotePullRequestId = "";
 
-const canCreateRoom = computed(() => Boolean(state.signalUrl));
+const httpNotice = computed(() =>
+  normalizeSignalUrl(state.activeRoomSignalUrl || state.signalUrl).startsWith("wss:")
+    ? "HTTP · 页面未加密"
+    : "HTTP · 页面和信令未加密"
+);
+const canCreateRoom = computed(() => transferCryptoAvailable && Boolean(state.signalUrl));
 const canProbeSignalServer = computed(() => Boolean(normalizeSignalUrl(state.signalUrl)) && !state.signalProbe.checking);
 const canJoinRoom = computed(() => {
   try {
     const resolved = resolveRoomJoinInput(state.roomCode);
-    return isValidRoomCode(resolved.roomId) && Boolean(resolved.signalUrl);
+    return transferCryptoAvailable && isValidRoomCode(resolved.roomId) && Boolean(resolved.signalUrl);
   } catch {
     return false;
   }
@@ -403,7 +414,7 @@ const activeRoomQrPreview = computed(() => {
 const connectionSummary = computed(() => {
   if (state.channelReady && state.secureChannelReady) {
     return {
-      label: "已加密",
+      label: isPlainHttp ? "文件已加密" : "已加密",
       tone: "ready"
     };
   }
@@ -950,7 +961,7 @@ async function startQrScanner() {
     throw new Error("当前桌面端内核暂不支持二维码识别，请先复制邀请串加入。");
   }
 
-  if (!navigator.mediaDevices?.getUserMedia) {
+  if (!cameraAvailable) {
     throw new Error("当前运行环境不支持摄像头访问。");
   }
 
@@ -1046,29 +1057,20 @@ async function onQrImageSelected(event) {
   }
 }
 
-async function copyTextToClipboard(text) {
+async function copyTextToClipboard(text, successMessage, logMessage = successMessage) {
   if (!text) {
     throw new Error("没有可复制的内容");
   }
 
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
+  if (await tryCopyText(text)) {
+    addLog(logMessage);
+    ElMessage.success(successMessage);
     return;
   }
 
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "true");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-
-  try {
-    document.execCommand("copy");
-  } finally {
-    textarea.remove();
-  }
+  manualCopyText.value = text;
+  await nextTick();
+  manualCopyDialog.value.showModal();
 }
 
 function hasQueuedEntries() {
@@ -1654,9 +1656,7 @@ async function refreshConnectionDiagnostics(options = {}) {
 }
 
 async function copyConnectionDiagnostics() {
-  await copyTextToClipboard(connectionDiagnosticsSummary.value);
-  addLog("已复制连接诊断摘要");
-  ElMessage.success("已复制连接诊断");
+  await copyTextToClipboard(connectionDiagnosticsSummary.value, "已复制连接诊断");
 }
 
 async function runSignalProbe() {
@@ -1689,9 +1689,7 @@ async function runSignalProbe() {
 }
 
 async function copySignalProbeSummary() {
-  await copyTextToClipboard(signalProbeSummary.value);
-  addLog("已复制信令检查结果");
-  ElMessage.success("已复制信令检查结果");
+  await copyTextToClipboard(signalProbeSummary.value, "已复制信令检查结果");
 }
 
 function bindSession(nextSession, connectionType) {
@@ -1895,8 +1893,8 @@ async function handleSignalMessage(message) {
 }
 
 async function createRemoteRoom() {
-  if (!secureCryptoAvailable) {
-    throw new Error("当前页面不是 HTTPS 安全环境，浏览器已禁用 Web Crypto，请通过 HTTPS 或 localhost 访问");
+  if (!transferCryptoAvailable) {
+    throw new Error(cryptoUnavailableMessage);
   }
 
   if (state.activeRoomCode || state.channelReady) {
@@ -1910,8 +1908,8 @@ async function createRemoteRoom() {
 }
 
 async function joinRemoteRoom() {
-  if (!secureCryptoAvailable) {
-    throw new Error("当前页面不是 HTTPS 安全环境，浏览器已禁用 Web Crypto，请通过 HTTPS 或 localhost 访问");
+  if (!transferCryptoAvailable) {
+    throw new Error(cryptoUnavailableMessage);
   }
 
   const resolved = resolveRoomJoinInput(state.roomCode);
@@ -1967,9 +1965,7 @@ async function copyActiveRoomCode() {
     throw new Error("当前还没有可复制的房间号");
   }
 
-  await copyTextToClipboard(state.activeRoomCode);
-  addLog(`已复制房间号：${state.activeRoomCode}`);
-  ElMessage.success("已复制房间号");
+  await copyTextToClipboard(state.activeRoomCode, "已复制房间号", `已复制房间号：${state.activeRoomCode}`);
 }
 
 async function copyActiveRoomWebShareUrl() {
@@ -1977,9 +1973,7 @@ async function copyActiveRoomWebShareUrl() {
     throw new Error("当前还没有可复制的网页直达链接");
   }
 
-  await copyTextToClipboard(activeRoomWebShareUrl.value);
-  addLog("已复制网页直达链接（发给对方打开即可自动加入房间）");
-  ElMessage.success("已复制网页链接");
+  await copyTextToClipboard(activeRoomWebShareUrl.value, "已复制网页链接");
 }
 
 async function copyActiveRoomInvite() {
@@ -1987,9 +1981,7 @@ async function copyActiveRoomInvite() {
     throw new Error("当前还没有可复制的邀请串");
   }
 
-  await copyTextToClipboard(activeRoomInvitePayload.value);
-  addLog("已复制邀请串（可直接粘贴到另一台客户端，或作为二维码载荷）");
-  ElMessage.success("已复制邀请串");
+  await copyTextToClipboard(activeRoomInvitePayload.value, "已复制邀请串");
 }
 
 async function createRemoteOffer() {
@@ -3346,7 +3338,7 @@ onMounted(async () => {
       window.history.replaceState({}, "", cleanedUrl.toString());
     }
 
-    if (secureCryptoAvailable) {
+    if (transferCryptoAvailable) {
       void runWithToast(joinRemoteRoom);
     }
   }
@@ -3391,7 +3383,10 @@ onBeforeUnmount(() => {
     <header class="hero">
       <div class="hero-brand">
         <img class="brand-logo" :src="brandLogoUrl" alt="墨盒熊" width="60" height="60" />
-        <h1>{{ state.appName }}</h1>
+        <div>
+          <h1>{{ state.appName }}</h1>
+          <small v-if="isPlainHttp" class="http-notice">{{ httpNotice }}</small>
+        </div>
       </div>
       <div class="status-strip">
         <span class="status-pill" role="status" :data-tone="connectionSummary.tone">
@@ -3410,8 +3405,8 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <section v-if="isWebMode && !secureCryptoAvailable" class="connection-banner" data-level="error" role="alert">
-      请使用 HTTPS 或本机 localhost 访问。
+    <section v-if="!transferCryptoAvailable" class="connection-banner" data-level="error" role="alert">
+      {{ cryptoUnavailableMessage }}
     </section>
     <section
       v-else-if="['warning', 'error'].includes(state.connectionFeedback.level)"
@@ -3514,7 +3509,7 @@ onBeforeUnmount(() => {
           <el-button
             v-if="!canSendFile"
             type="primary"
-            :disabled="!canCreateRoom || (isWebMode && !secureCryptoAvailable)"
+            :disabled="!canCreateRoom"
             @click="runWithToast(createRemoteRoom)"
           >{{ state.activeRoomCode ? "重新创建" : "创建房间" }}</el-button>
           <el-button v-if="state.activeRoomCode || state.signalingConnected || state.channelReady" @click="leaveRoomAndDisconnect">
@@ -3572,7 +3567,7 @@ onBeforeUnmount(() => {
           />
           <el-button
             type="primary"
-            :disabled="!canJoinRoom || (isWebMode && !secureCryptoAvailable)"
+            :disabled="!canJoinRoom"
             @click="runWithToast(joinRemoteRoom)"
           >加入房间</el-button>
         </div>
@@ -3580,7 +3575,7 @@ onBeforeUnmount(() => {
         <div v-if="qrPairingState.active || (qrPairingState.supported && !canSendFile)" class="scanner-controls">
           <div class="action-row">
             <el-button v-if="qrPairingState.active" @click="stopQrScanner">关闭扫码</el-button>
-            <el-button v-else plain :loading="qrPairingState.starting" @click="runWithToast(startQrScanner)">
+            <el-button v-else-if="cameraAvailable" plain :loading="qrPairingState.starting" @click="runWithToast(startQrScanner)">
               摄像头扫码
             </el-button>
             <el-button plain :loading="qrPairingState.scanningImage" @click="runWithToast(triggerQrImagePicker)">
@@ -3999,6 +3994,14 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </section>
+
+    <dialog ref="manualCopyDialog" class="manual-copy" aria-label="手动复制" @close="manualCopyText = ''">
+      <form method="dialog">
+        <label for="manual-copy-text">请手动复制</label>
+        <textarea id="manual-copy-text" autofocus readonly :value="manualCopyText" @focus="$event.target.select()" />
+        <el-button type="primary" native-type="submit">关闭</el-button>
+      </form>
+    </dialog>
 
     <section v-if="state.showAdvanced" class="panel log-panel">
       <div class="panel-header">
