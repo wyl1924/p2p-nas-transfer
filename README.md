@@ -2,7 +2,7 @@
 
 # 墨盒轻传
 
-简体中文 · [English](README.en.md) · [网页与桌面端 v0.1.2](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.2) · [Android v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.0)
+简体中文 · [English](README.en.md) · [网页与桌面端 v0.1.3](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.3) · [Android v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.0)
 
 ## 简介
 
@@ -18,17 +18,17 @@
 
 | 系统 | 桌面端或移动端 | 自托管网页与信令服务 |
 | --- | --- | --- |
-| Windows x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-desktop-windows-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-windows-amd64.zip) |
-| macOS Apple 芯片 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-desktop-macos-arm64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-macos-arm64.zip) |
-| macOS Intel | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-desktop-macos-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-macos-amd64.zip) |
-| Linux x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-desktop-linux-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-linux-amd64.zip) |
-| Linux ARM64 | 浏览器 | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-linux-arm64.zip) |
+| Windows x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-windows-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-windows-amd64.zip) |
+| macOS Apple 芯片 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-macos-arm64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-macos-arm64.zip) |
+| macOS Intel | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-macos-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-macos-amd64.zip) |
+| Linux x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-linux-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-linux-amd64.zip) |
+| Linux ARM64 | 浏览器 | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-linux-arm64.zip) |
 | Android 8.0+ | [测试版 APK](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-android-debug.apk) | — |
 | iPhone / iPad | 浏览器，暂无 IPA | — |
 
 将桌面端 ZIP 完整解压到独立目录，打开 `墨盒轻传.app`、`MoheTransfer.exe` 或运行 `./MoheTransfer`。macOS 包仅做了本地签名，未经公证，Windows 包未签名。Android 使用调试签名，仅供测试。
 
-下载后可用[网页与桌面端 v0.1.2](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/SHA256SUMS.txt) 或[Android v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/SHA256SUMS.txt) 的 SHA-256 清单核对文件。
+下载后可用[网页与桌面端 v0.1.3](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/SHA256SUMS.txt) 或[Android v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/SHA256SUMS.txt) 的 SHA-256 清单核对文件。
 
 ## 第一次传文件
 
@@ -38,7 +38,7 @@
 - **收发文件**　通过 HTTP 跨设备访问时，等页面显示「文件已加密」再选择或拖入文件、文件夹。HTTPS、本机 localhost 和桌面端显示「已加密」。网页默认自动下载，可取消勾选并在校验后手动下载。桌面端可批量导出并保留相对路径。
 - **轻量 NAS**　桌面端点击「选择共享目录」。网页端依次点击「浏览对端共享目录」「浏览远端共享」「拉取文件」。用完后在桌面端点击「清空共享目录」停止共享。视频需下载后播放。
 
-网页和桌面端通过 WebRTC 数据通道传输文件，使用 ECDH P-256、HKDF 和 AES-256-GCM 加密分片，并用 SHA-256 校验文件。信令服务负责配对和连接协商。若直连受限，可配置 TURN 转发加密流量。通过「设置与诊断」查看连接路径和日志。
+网页和桌面端通过 WebRTC 数据通道传输文件，使用 ECDH P-256、HKDF 和 AES-256-GCM 加密分片，并用 SHA-256 校验文件。信令服务器负责配对和转发连接信息。文件名、大小和内容通过设备间的数据通道传输，不会发给信令服务器。若直连受限，可配置 TURN 转发加密流量。通过「设置与诊断」查看连接路径和日志。
 
 ## 运行网页服务
 
@@ -76,7 +76,7 @@ pnpm start:web
 
 - **桌面端**　构建网页后，在另一终端执行 `pnpm --filter desktop-client start`。开发时可用 `pnpm dev:web`，并在启动 Electron 前设置 `ELECTRON_RENDERER_URL=http://127.0.0.1:5173`。用 `VITE_DEFAULT_SIGNAL_URL` 指定默认信令地址。
 - **Go 服务**　使用 [Go 1.26+](signal-server/go.mod)。构建网页后，在 `signal-server/` 执行 `go test ./...` 和 `go run ./cmd/server`。与 Node.js 服务任选其一，默认端口相同。
-- **桌面与服务打包**　先执行 `pnpm build:web`。使用 `VERSION=0.1.2 sh scripts/package-server.sh` 打包 Go 服务和网页，需安装 Go 和 zip。在装有 Xcode 命令行工具的 macOS 上执行 `bash scripts/package-desktop.sh` 生成桌面包。产物位于 `dist/release/`。
+- **桌面与服务打包**　先执行 `pnpm build:web`。使用 `VERSION=0.1.3 sh scripts/package-server.sh` 打包 Go 服务和网页，需安装 Go 和 zip。在装有 Xcode 命令行工具的 macOS 上执行 `bash scripts/package-desktop.sh` 生成桌面包。产物位于 `dist/release/`。
 - **Android**　准备 JDK 17、Android SDK 35 和 Build Tools 35.0.0，在 `android-client/` 执行 `./gradlew testDebugUnitTest assembleDebug`。APK 在 `app/build/outputs/apk/debug/`。
 - **iOS**　在 `ios-client/` 执行 `swift build` 检查核心库。使用 XcodeGen 运行 `xcodegen generate`，在完整 Xcode 中打开 `P2PTransferiOS.xcodeproj` 并配置签名。
 

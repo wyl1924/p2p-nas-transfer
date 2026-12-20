@@ -521,6 +521,10 @@ select {
   margin: 0;
 }
 
+.file-privacy {
+  text-wrap: balance;
+}
+
 .encryption-label,
 .encryption-label strong {
   display: flex;

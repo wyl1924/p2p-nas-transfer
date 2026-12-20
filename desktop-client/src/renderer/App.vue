@@ -75,6 +75,7 @@ const transferCryptoAvailable = canUseTransferCrypto();
 const isPlainHttp = isWebMode && window.location.protocol === "http:" && !window.isSecureContext;
 const cameraAvailable = typeof navigator.mediaDevices?.getUserMedia === "function";
 const cryptoUnavailableMessage = "当前浏览器不支持文件加密，请更换浏览器。";
+const filePrivacyNotice = "信令服务器只转发连接信息，不会收到你的文件名、大小或内容。";
 const desktopApi = nativeDesktopApi ?? {
   async getConfig() {
     return {
@@ -1330,7 +1331,7 @@ function completeConnectionAttempt(mode, payload = {}) {
     level: "success",
     title: payload.title ?? `${connectionLabel(mode)}已连接`,
     message: payload.message ?? "数据通道已就绪，可以开始传文件。",
-    hint: payload.hint ?? "信令服务器只负责配对，文件不经过它。"
+    hint: payload.hint ?? filePrivacyNotice
   });
 }
 
@@ -3698,7 +3699,7 @@ onBeforeUnmount(() => {
             </strong>
             <span>ECDH + AES-256-GCM</span>
           </p>
-          <p>信令服务器只负责配对，文件不经过它。</p>
+          <p class="file-privacy">{{ filePrivacyNotice }}</p>
         </div>
         <div class="row">
           <el-button type="primary" :disabled="!canSendFile" @click="openFilePicker">
