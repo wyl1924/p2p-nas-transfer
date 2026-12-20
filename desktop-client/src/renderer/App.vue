@@ -1330,7 +1330,7 @@ function completeConnectionAttempt(mode, payload = {}) {
     level: "success",
     title: payload.title ?? `${connectionLabel(mode)}已连接`,
     message: payload.message ?? "数据通道已就绪，可以开始传文件。",
-    hint: payload.hint ?? "信令服务器仅协助建立连接，不接收文件。"
+    hint: payload.hint ?? "信令服务器只负责配对，文件不经过它。"
   });
 }
 
@@ -3698,7 +3698,7 @@ onBeforeUnmount(() => {
             </strong>
             <span>ECDH + AES-256-GCM</span>
           </p>
-          <p>信令服务协助建立 WebRTC 连接，不接收文件。</p>
+          <p>信令服务器只负责配对，文件不经过它。</p>
         </div>
         <div class="row">
           <el-button type="primary" :disabled="!canSendFile" @click="openFilePicker">
