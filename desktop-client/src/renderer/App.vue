@@ -484,7 +484,7 @@ const signalProbeSummary = computed(() =>
     `版本：${state.signalProbe.version.ok ? state.signalProbe.version.version || "unknown" : state.signalProbe.version.error || "--"}`,
     `ICE 配置：${
       state.signalProbe.iceConfig.ok
-        ? state.signalProbe.iceConfig.stunUrls.join(", ") || "未返回 STUN 地址"
+        ? state.signalProbe.iceConfig.stunUrls.join(", ") || "未返回 ICE 地址"
         : state.signalProbe.iceConfig.error || "--"
     }`,
     `最后检查：${signalProbeCheckedLabel.value}`
@@ -1235,7 +1235,7 @@ function localizeConnectionRoute(value) {
     case "turn_relay":
       return "TURN 中继";
     case "direct_unknown":
-      return "直连路径已建立";
+      return "传输路径待确认";
     default:
       return "尚未拿到已选路径";
   }
@@ -1330,7 +1330,7 @@ function completeConnectionAttempt(mode, payload = {}) {
     level: "success",
     title: payload.title ?? `${connectionLabel(mode)}已连接`,
     message: payload.message ?? "数据通道已就绪，可以开始传文件。",
-    hint: payload.hint ?? "现在可以直接互传文件，服务端只参与握手，不转发文件内容。"
+    hint: payload.hint ?? "信令服务器仅协助建立连接，不接收文件。"
   });
 }
 
@@ -1468,11 +1468,7 @@ async function handleSecureHello(payload, isActive) {
   updateSecureChannelState(true, payload.crypto.algorithm);
   addLog(`端到端加密已就绪：${payload.crypto.algorithm}`);
   completeConnectionAttempt(state.connectionType, {
-    message:
-      state.connectionType === "lan"
-        ? "同 WiFi 直连和端到端加密都已就绪，可以开始传文件。"
-        : "公网 P2P 直连和端到端加密都已就绪，可以开始传文件。",
-    hint: "文件分片将通过应用层 AES-GCM 再加密一次后发送。"
+    message: "端到端加密已就绪，可以互传文件。"
   });
 
   if (hasQueuedEntries()) {
@@ -1720,7 +1716,7 @@ function bindSession(nextSession, connectionType) {
     });
 
     if (event.detail === "failed" && !state.channelReady) {
-      failConnectionAttempt(connectionType, "ICE 候选协商失败，未能建立直连路径。");
+      failConnectionAttempt(connectionType, "ICE 协商失败，未能建立连接。");
     }
   });
 
@@ -3497,6 +3493,10 @@ onBeforeUnmount(() => {
         <div class="panel-header">
           <h2>{{ isWebMode ? "房间配对" : "公网 P2P" }}</h2>
         </div>
+        <div v-if="!state.activeRoomCode && !canSendFile" class="panel-note">
+          <p>电脑、手机、平板，任选两台即可互传。</p>
+          <p>一端创建房间，另一端用 6 位房间号{{ isWebMode ? "或链接" : "" }}加入。</p>
+        </div>
 
         <template v-if="!isWebMode">
           <label class="field">
@@ -3622,7 +3622,7 @@ onBeforeUnmount(() => {
           <p class="path-text">
             {{
               state.signalProbe.iceConfig.ok
-                ? `STUN：${state.signalProbe.iceConfig.stunUrls.join(", ") || "未返回 STUN 地址"}`
+                ? `ICE：${state.signalProbe.iceConfig.stunUrls.join(", ") || "未返回 ICE 地址"}`
                 : `ICE 配置：${state.signalProbe.iceConfig.error || "--"}`
             }}
           </p>
@@ -3686,6 +3686,19 @@ onBeforeUnmount(() => {
             <input v-model="state.autoDownloadReceived" type="checkbox" />
             <span>自动下载</span>
           </label>
+        </div>
+        <div v-if="transferCryptoAvailable" class="panel-note transfer-security">
+          <p class="encryption-label">
+            <strong>
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2 3 6v5c0 5 3.6 8.7 9 11 5.4-2.3 9-6 9-11V6z" />
+                <path d="m8 12 2.7 2.7L16 9" />
+              </svg>
+              文件端到端加密
+            </strong>
+            <span>ECDH + AES-256-GCM</span>
+          </p>
+          <p>信令服务协助建立 WebRTC 连接，不接收文件。</p>
         </div>
         <div class="row">
           <el-button type="primary" :disabled="!canSendFile" @click="openFilePicker">

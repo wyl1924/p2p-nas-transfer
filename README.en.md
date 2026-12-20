@@ -2,11 +2,11 @@
 
 # Mohe Transfer
 
-[简体中文](README.md) · English · [Web server v0.1.1](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.1) · [Clients v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.0)
+[简体中文](README.md) · English · [Web and desktop v0.1.2](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.2) · [Android v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/tag/v0.1.0)
 
 ## Overview
 
-Mohe Transfer sends files directly between phones and computers. Scan a QR code or enter a six-digit room code in your browser to send photos to your computer or share an entire folder with another device. No account or cloud upload is required.
+Mohe Transfer lets you send files and folders between two computers, two phones, or a computer and a phone. Open the same site on both devices and pair them with a six-digit room code, an invitation link, or a QR code. Files are encrypted end to end. No account or cloud storage is required.
 
 You can also share a folder from the desktop app, then browse it and download individual files from another device. Keep both devices online throughout the transfer.
 
@@ -14,21 +14,21 @@ You can also share a folder from the desktop app, then browse it and download in
 
 ## Downloads
 
-**For two computers on the same local network, all you need is the desktop app.** To open the web app on a phone with a QR code or pair devices across networks with a room code, run the server package on a computer, NAS, or server. If someone already hosts a site you can use, just open its URL.
+**Two computers can transfer files using just their browsers.** Open the same site on both devices, or host your own site by running the server package on a computer, NAS, or server. Two computers on the same local network can also connect directly using the desktop app.
 
 | Platform | Desktop or mobile app | Self-hosted web app and signaling server |
 | --- | --- | --- |
-| Windows x64 | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-windows-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-windows-amd64.zip) |
-| macOS Apple silicon | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-arm64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-macos-arm64.zip) |
-| macOS Intel | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-macos-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-macos-amd64.zip) |
-| Linux x64 | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-desktop-linux-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-linux-amd64.zip) |
-| Linux ARM64 | Browser | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/mohe-web-linux-arm64.zip) |
+| Windows x64 | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-desktop-windows-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-windows-amd64.zip) |
+| macOS Apple silicon | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-desktop-macos-arm64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-macos-arm64.zip) |
+| macOS Intel | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-desktop-macos-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-macos-amd64.zip) |
+| Linux x64 | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-desktop-linux-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-linux-amd64.zip) |
+| Linux ARM64 | Browser | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/mohe-web-linux-arm64.zip) |
 | Android 8.0+ | [Test APK](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-android-debug.apk) | — |
 | iPhone / iPad | Browser only. No IPA yet. | — |
 
 Extract the entire desktop ZIP into its own folder. Open `墨盒轻传.app` or `MoheTransfer.exe`, or run `./MoheTransfer`. The macOS apps are signed locally and have not been notarized. The Windows app is unsigned. The Android APK uses a debug signature and is for testing only.
 
-Verify downloads using the SHA-256 checksums for the [web server v0.1.1](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.1/SHA256SUMS.txt) or the [desktop and Android apps v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/SHA256SUMS.txt).
+Verify downloads using the SHA-256 checksums for the [web and desktop apps v0.1.2](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.2/SHA256SUMS.txt) or the [Android app v0.1.0](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/SHA256SUMS.txt).
 
 ## Your first transfer
 
@@ -76,7 +76,7 @@ pnpm start:web
 
 - **Desktop** — After building the web app, run `pnpm --filter desktop-client start` in a second terminal. For development, run `pnpm dev:web` and set `ELECTRON_RENDERER_URL=http://127.0.0.1:5173` before starting Electron. Use `VITE_DEFAULT_SIGNAL_URL` to set the default signaling URL.
 - **Go server** — Use [Go 1.26+](signal-server/go.mod). After building the web app, run `go test ./...` and `go run ./cmd/server` in `signal-server/`. Choose either Go or Node.js, as both use the same port by default.
-- **Desktop and server packages** — Run `pnpm build:web` first. To package the Go server and web app, install Go and zip, then run `VERSION=0.1.1 sh scripts/package-server.sh`. To build desktop packages, run `bash scripts/package-desktop.sh` on macOS with the Xcode Command Line Tools installed. Packages appear in `dist/release/`.
+- **Desktop and server packages** — Run `pnpm build:web` first. To package the Go server and web app, install Go and zip, then run `VERSION=0.1.2 sh scripts/package-server.sh`. To build desktop packages, run `bash scripts/package-desktop.sh` on macOS with the Xcode Command Line Tools installed. Packages appear in `dist/release/`.
 - **Android** — Install JDK 17, Android SDK 35, and Build Tools 35.0.0. Run `./gradlew testDebugUnitTest assembleDebug` in `android-client/`. The APK appears in `app/build/outputs/apk/debug/`.
 - **iOS** — Run `swift build` in `ios-client/` to check the core library. Use XcodeGen to run `xcodegen generate`, then open `P2PTransferiOS.xcodeproj` in a full Xcode installation and configure signing.
 

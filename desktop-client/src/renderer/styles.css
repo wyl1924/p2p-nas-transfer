@@ -509,6 +509,36 @@ select {
   align-items: baseline;
 }
 
+.panel-note {
+  margin: -9px 0 16px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #645441;
+  text-wrap: pretty;
+}
+
+.panel-note p {
+  margin: 0;
+}
+
+.encryption-label,
+.encryption-label strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.encryption-label {
+  flex-wrap: wrap;
+  gap: 0 10px;
+  color: #245d46;
+}
+
+.encryption-label span {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .transfer-panel > .row {
   margin-top: 0;
 }
@@ -872,6 +902,14 @@ select {
   .status-strip {
     gap: 8px;
     justify-content: flex-start;
+  }
+
+  .encryption-label {
+    column-gap: 6px;
+  }
+
+  .encryption-label span {
+    font-size: 12px;
   }
 
   .diagnostics-grid {

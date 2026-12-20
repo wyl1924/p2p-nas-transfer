@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run pnpm build:web first, then VERSION=0.1.0 sh scripts/package-server.sh [output-directory]
+# Run pnpm build:web first, then VERSION=0.1.2 sh scripts/package-server.sh [output-directory]
 set -eu
 
 root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)

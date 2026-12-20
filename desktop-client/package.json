@@ -1,6 +1,6 @@
 {
   "name": "desktop-client",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "productName": "墨盒轻传",
   "private": true,
   "type": "module",

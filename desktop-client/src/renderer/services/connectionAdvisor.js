@@ -50,7 +50,7 @@ function createAdvisorResult(payload = {}) {
   return {
     level: payload.level || "neutral",
     title: payload.title || "准备就绪",
-    summary: payload.summary || "先选择局域网设备，或创建一个公网房间开始直连。",
+    summary: payload.summary || "选择附近设备，或创建、加入房间。",
     recommendations: Array.isArray(payload.recommendations) ? payload.recommendations.slice(0, 4) : []
   };
 }
@@ -85,14 +85,16 @@ export function analyzeConnectionAdvisor(input = {}) {
   const signalChecked = Boolean(signalProbe.checkedAt);
   const signalFailed = Boolean(signalChecked && !signalProbe.reachable);
   const signalIceConfigOk = Boolean(signalProbe.iceConfig?.ok);
-  const stunUrls = [
+  const iceUrls = [
     ...flattenIceServerUrls(currentIceServers),
     ...(Array.isArray(signalProbe.iceConfig?.stunUrls) ? signalProbe.iceConfig.stunUrls : [])
   ];
-  const uniqueStunUrls = [...new Set(stunUrls)];
-  const hasStunConfig = uniqueStunUrls.length > 0;
+  const hasIceConfig = iceUrls.length > 0;
   const observedSrflx = hasCandidateType(observedCandidateTypes, ["srflx", "prflx"]);
   const observedRelay = hasCandidateType(observedCandidateTypes, ["relay"]);
+  const turnAdvice = observedRelay || iceUrls.some((url) => /^turns?:/i.test(url))
+    ? "检查 TURN 中继的连通性。"
+    : "直连受限时，可配置 TURN 中继。";
   const observedOnlyHost = observedCandidateTypes.length > 0 && !observedSrflx && !observedRelay;
   const failed = connectionType === "failed" || connectionState === "failed" || iceState === "failed";
 
@@ -102,30 +104,32 @@ export function analyzeConnectionAdvisor(input = {}) {
     return createAdvisorResult({
       level: "success",
       title: "局域网直连已打通",
-      summary: "当前已选中 host↔host 路径，文件会在同 WiFi 设备间直传，不依赖服务端。",
+      summary: "已选中 host↔host 路径，文件在两台设备间直传。",
       recommendations
     });
   }
 
   if (connectionDiagnostics.route === "public_p2p" && secureChannelReady) {
-    pushRecommendation(recommendations, "现在可以开始传文件，服务端只负责握手，不转发文件内容。");
-    pushRecommendation(recommendations, "如果后面再次失败，先保留这份诊断摘要，便于区分网络问题还是服务端问题。");
     return createAdvisorResult({
       level: "success",
       title: "公网 P2P 已直连",
-      summary: "当前已选中公网打洞后的候选对，文件会直接在两台设备之间传输。",
-      recommendations
+      summary: "文件在两台设备间直传，信令服务器只协助建立连接。"
+    });
+  }
+
+  if (connectionDiagnostics.route === "turn_relay" && secureChannelReady) {
+    return createAdvisorResult({
+      level: "success",
+      title: "已通过 TURN 中继连接",
+      summary: "TURN 中继转发加密数据，信令服务器只协助建立连接。"
     });
   }
 
   if (secureChannelReady && ["lan", "p2p"].includes(connectionType)) {
-    pushRecommendation(recommendations, "当前连接已经可以开始传文件，后续再刷新诊断可看到更明确的候选路径。");
-    pushRecommendation(recommendations, "如果之后连接断开，再结合诊断摘要判断是局域网问题还是跨网打洞问题。");
     return createAdvisorResult({
       level: "success",
-      title: connectionType === "lan" ? "局域网会话已连通" : "公网会话已连通",
-      summary: "数据通道和端到端加密都已经就绪，只是本次诊断还没拿到最终的已选候选路径。",
-      recommendations
+      title: "设备已连接",
+      summary: "文件加密已就绪，传输路径待确认。"
     });
   }
 
@@ -163,8 +167,7 @@ export function analyzeConnectionAdvisor(input = {}) {
   }
 
   if (signalChecked && signalReachable && !signalIceConfigOk) {
-    pushRecommendation(recommendations, "优先补齐 `/ice-config`，确保客户端能拿到当前 STUN 配置。");
-    pushRecommendation(recommendations, "即使 WebSocket 能连上，没有稳定的 ICE 配置也会显著降低跨网直连成功率。");
+    pushRecommendation(recommendations, "检查 `/ice-config` 返回的 STUN 和 TURN 配置。");
     return createAdvisorResult({
       level: "warning",
       title: "信令可达，但 ICE 配置异常",
@@ -196,49 +199,42 @@ export function analyzeConnectionAdvisor(input = {}) {
     });
   }
 
-  if (failed && connectionType !== "lan" && !hasStunConfig) {
-    pushRecommendation(recommendations, "先补齐 STUN 地址，再重新创建房间。");
-    pushRecommendation(recommendations, "没有 STUN 时，跨网场景通常只能看到 host 候选，无法完成公网打洞。");
+  if (failed && connectionType !== "lan" && !hasIceConfig && !observedRelay && !observedSrflx) {
+    pushRecommendation(recommendations, "检查信令服务的 ICE 配置后重试。");
     return createAdvisorResult({
       level: "error",
-      title: "当前没有可用的 STUN 配置",
-      summary: "跨网直连依赖 STUN 获取公网映射地址，但当前客户端没有拿到任何可用的 STUN 服务。",
+      title: "未获取到 STUN 或 TURN 配置",
+      summary: "STUN 可协助跨网直连，TURN 可提供中继。",
       recommendations
     });
   }
 
   if (failed && connectionType !== "lan" && observedOnlyHost) {
-    pushRecommendation(recommendations, "当前更适合同 WiFi 直接互传；如果不在同一 WiFi，尝试更换支持 UDP 打洞的网络。");
-    pushRecommendation(recommendations, "只观察到 host 候选，说明本次没有稳定拿到公网映射地址，跨网直连前提不足。");
-    pushRecommendation(recommendations, "MVP 现在不带 TURN，中继兜底缺失时，这类网络会直接失败。");
+    pushRecommendation(recommendations, turnAdvice);
     return createAdvisorResult({
       level: "warning",
       title: "只观察到 host 候选",
-      summary: `当前只看到了 ${describeCandidateTypes(observedCandidateTypes)} 候选，没有明显的公网映射候选，跨网打洞成功率会很低。`,
+      summary: "只有 host 候选，未发现公网映射或中继候选。",
       recommendations
     });
   }
 
   if (failed && connectionType !== "lan" && observedSrflx) {
-    pushRecommendation(recommendations, "已经拿到公网候选但仍未打通时，优先怀疑对称 NAT、校园网限制或运营商蜂窝内网。");
-    pushRecommendation(recommendations, "如果两台设备能切到同一 WiFi，直接改走局域网模式通常更稳。");
-    pushRecommendation(recommendations, "当前 MVP 不带 TURN，所以这类网络下跨网直连会失败是预期边界。");
+    pushRecommendation(recommendations, turnAdvice);
     return createAdvisorResult({
       level: "warning",
-      title: "已拿到公网候选，但仍未直连成功",
-      summary: `当前已经观察到 ${describeCandidateTypes(observedCandidateTypes)} 候选，说明 STUN 基本工作过，但最终候选对没有建立成功。`,
+      title: "已获取公网候选，连接仍失败",
+      summary: `已观察到 ${describeCandidateTypes(observedCandidateTypes)} 候选，请检查网络限制。`,
       recommendations
     });
   }
 
   if (failed && connectionType !== "lan") {
-    pushRecommendation(recommendations, "先复制诊断摘要，确认是否拿到了可用候选和 STUN 配置。");
-    pushRecommendation(recommendations, "如果两台设备在同一 WiFi，优先切到局域网直连；如果跨网，尝试更换一个更开放的网络环境。");
-    pushRecommendation(recommendations, "MVP 当前没有 TURN，中继兜底缺失时，复杂 NAT 会直接导致失败。");
+    pushRecommendation(recommendations, turnAdvice);
     return createAdvisorResult({
       level: "warning",
-      title: "公网直连未成功建立",
-      summary: "本次房间和打洞流程没有走通，但当前诊断还不足以唯一定位是服务配置问题还是网络边界问题。",
+      title: "设备连接失败",
+      summary: "请检查网络和 ICE 配置。",
       recommendations
     });
   }
@@ -248,8 +244,8 @@ export function analyzeConnectionAdvisor(input = {}) {
     pushRecommendation(recommendations, "如果长时间不进入已连接态，再刷新一次连接诊断与信令自检。");
     return createAdvisorResult({
       level: "info",
-      title: "正在协商直连路径",
-      summary: "客户端正在交换 SDP/ICE 并尝试选择可用的候选对，这一阶段还不能判定最终是否成功。",
+      title: "正在协商传输路径",
+      summary: "正在尝试可用的 ICE 候选对。",
       recommendations
     });
   }
@@ -259,20 +255,17 @@ export function analyzeConnectionAdvisor(input = {}) {
     pushRecommendation(recommendations, "如果你已经检查过信令服务，可继续观察是否会进入连接中状态。");
     return createAdvisorResult({
       level: "info",
-      title: "房间已就绪，等待进入直连阶段",
-      summary: "当前房间和信令连接都正常，但数据通道还没有开始建立，通常说明还在等对端动作。",
+      title: "房间已就绪",
+      summary: "信令已连接，等待建立数据通道。",
       recommendations
     });
   }
 
-  if (signalChecked && signalReachable && hasStunConfig) {
-    pushRecommendation(recommendations, "可以直接创建房间做一次公网 P2P 直连测试。");
-    pushRecommendation(recommendations, "如果两台设备在同一 WiFi，也可以优先使用附近设备列表，完全不走服务端。");
+  if (signalChecked && signalReachable && hasIceConfig) {
     return createAdvisorResult({
       level: "info",
-      title: "跨网前置条件基本就绪",
-      summary: "当前信令服务和 STUN 配置看起来可用，已经具备发起公网 P2P 直连的基本条件。",
-      recommendations
+      title: "信令可达，已获取 ICE 配置",
+      summary: "可创建或加入房间。"
     });
   }
 
@@ -281,7 +274,6 @@ export function analyzeConnectionAdvisor(input = {}) {
   return createAdvisorResult({
     level: "neutral",
     title: "等待发起连接",
-    summary: "当前还没有进入有效的直连协商阶段，可以先选择局域网设备，或创建一个公网房间。",
     recommendations
   });
 }
