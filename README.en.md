@@ -18,13 +18,16 @@ You can also share a folder from the desktop app, then browse it and download in
 
 | Platform | Desktop or mobile app | Self-hosted web app and signaling server |
 | --- | --- | --- |
-| Windows x64 | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-windows-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-windows-amd64.zip) |
+| Windows 10+ / Server 2016+ x64 | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-windows-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-windows-amd64.zip) |
+| Windows Server 2008 R2 SP1 x64 | Browser | [Compatibility ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.4/mohe-web-windows-2008r2-amd64.zip) |
 | macOS Apple silicon | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-macos-arm64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-macos-arm64.zip) |
 | macOS Intel | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-macos-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-macos-amd64.zip) |
 | Linux x64 | [Desktop ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-linux-x64.zip) | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-linux-amd64.zip) |
 | Linux ARM64 | Browser | [Server ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-linux-arm64.zip) |
 | Android 8.0+ | [Test APK](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-android-debug.apk) | — |
 | iPhone / iPad | Browser only. No IPA yet. | — |
+
+**Server 2008 R2 SP1** — Extract the [compatibility package](docs/windows-2008r2.md) into a new folder and run `start.cmd`. The [standard server requires at least Windows 10 or Server 2016](https://go.dev/doc/go1.21#windows). The legacy system and Go 1.20 no longer receive regular security updates. Keep this version on a trusted LAN. [Compatibility package checksums](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.4/SHA256SUMS.txt).
 
 Extract the entire desktop ZIP into its own folder. Open `墨盒轻传.app` or `MoheTransfer.exe`, or run `./MoheTransfer`. The macOS apps are signed locally and have not been notarized. The Windows app is unsigned. The Android APK uses a debug signature and is for testing only.
 
@@ -77,6 +80,7 @@ pnpm start:web
 - **Desktop** — After building the web app, run `pnpm --filter desktop-client start` in a second terminal. For development, run `pnpm dev:web` and set `ELECTRON_RENDERER_URL=http://127.0.0.1:5173` before starting Electron. Use `VITE_DEFAULT_SIGNAL_URL` to set the default signaling URL.
 - **Go server** — Use [Go 1.26+](signal-server/go.mod). After building the web app, run `go test ./...` and `go run ./cmd/server` in `signal-server/`. Choose either Go or Node.js, as both use the same port by default.
 - **Desktop and server packages** — Run `pnpm build:web` first. To package the Go server and web app, install Go and zip, then run `VERSION=0.1.3 sh scripts/package-server.sh`. To build desktop packages, run `bash scripts/package-desktop.sh` on macOS with the Xcode Command Line Tools installed. Packages appear in `dist/release/`.
+- **Server 2008 R2** — After building the web UI, select Go 1.20.14 on `PATH` and run `VERSION=0.1.4 sh scripts/package-server.sh --windows-2008r2`. This uses a separate module file and leaves the standard Go build unchanged.
 - **Android** — Install JDK 17, Android SDK 35, and Build Tools 35.0.0. Run `./gradlew testDebugUnitTest assembleDebug` in `android-client/`. The APK appears in `app/build/outputs/apk/debug/`.
 - **iOS** — Run `swift build` in `ios-client/` to check the core library. Use XcodeGen to run `xcodegen generate`, then open `P2PTransferiOS.xcodeproj` in a full Xcode installation and configure signing.
 

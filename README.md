@@ -18,13 +18,16 @@
 
 | 系统 | 桌面端或移动端 | 自托管网页与信令服务 |
 | --- | --- | --- |
-| Windows x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-windows-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-windows-amd64.zip) |
+| Windows 10+ / Server 2016+ x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-windows-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-windows-amd64.zip) |
+| Windows Server 2008 R2 SP1 x64 | 浏览器 | [兼容服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.4/mohe-web-windows-2008r2-amd64.zip) |
 | macOS Apple 芯片 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-macos-arm64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-macos-arm64.zip) |
 | macOS Intel | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-macos-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-macos-amd64.zip) |
 | Linux x64 | [桌面端 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-desktop-linux-x64.zip) | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-linux-amd64.zip) |
 | Linux ARM64 | 浏览器 | [服务包 ZIP](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.3/mohe-web-linux-arm64.zip) |
 | Android 8.0+ | [测试版 APK](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.0/mohe-android-debug.apk) | — |
 | iPhone / iPad | 浏览器，暂无 IPA | — |
+
+**Server 2008 R2 SP1** 请将[兼容包](docs/windows-2008r2.md)解压到新目录，双击 `start.cmd`。[标准服务包要求 Windows 10 或 Server 2016 及以上版本](https://go.dev/doc/go1.21#windows)。旧系统和 Go 1.20 已停止常规安全维护，兼容包仅建议在可信内网临时使用。[兼容包校验值](https://github.com/wyl1924/p2p-nas-transfer/releases/download/v0.1.4/SHA256SUMS.txt)。
 
 将桌面端 ZIP 完整解压到独立目录，打开 `墨盒轻传.app`、`MoheTransfer.exe` 或运行 `./MoheTransfer`。macOS 包仅做了本地签名，未经公证，Windows 包未签名。Android 使用调试签名，仅供测试。
 
@@ -77,6 +80,7 @@ pnpm start:web
 - **桌面端**　构建网页后，在另一终端执行 `pnpm --filter desktop-client start`。开发时可用 `pnpm dev:web`，并在启动 Electron 前设置 `ELECTRON_RENDERER_URL=http://127.0.0.1:5173`。用 `VITE_DEFAULT_SIGNAL_URL` 指定默认信令地址。
 - **Go 服务**　使用 [Go 1.26+](signal-server/go.mod)。构建网页后，在 `signal-server/` 执行 `go test ./...` 和 `go run ./cmd/server`。与 Node.js 服务任选其一，默认端口相同。
 - **桌面与服务打包**　先执行 `pnpm build:web`。使用 `VERSION=0.1.3 sh scripts/package-server.sh` 打包 Go 服务和网页，需安装 Go 和 zip。在装有 Xcode 命令行工具的 macOS 上执行 `bash scripts/package-desktop.sh` 生成桌面包。产物位于 `dist/release/`。
+- **Server 2008 R2 兼容包**　构建网页后，在 `PATH` 中选择 Go 1.20.14，运行 `VERSION=0.1.4 sh scripts/package-server.sh --windows-2008r2`。兼容包使用独立的模块文件，标准包仍使用 Go 1.26 及以上版本。
 - **Android**　准备 JDK 17、Android SDK 35 和 Build Tools 35.0.0，在 `android-client/` 执行 `./gradlew testDebugUnitTest assembleDebug`。APK 在 `app/build/outputs/apk/debug/`。
 - **iOS**　在 `ios-client/` 执行 `swift build` 检查核心库。使用 XcodeGen 运行 `xcodegen generate`，在完整 Xcode 中打开 `P2PTransferiOS.xcodeproj` 并配置签名。
 
